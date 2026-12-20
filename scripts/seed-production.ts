@@ -2,11 +2,13 @@ import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcryptjs'
 
 const prisma = new PrismaClient()
+function requireEnvPassword(name: string): string { const v = process.env[name]; if (!v || v.length < 12) throw new Error(`${name} env var (min 12 chars) is required`); return v }
+
 
 async function main() {
     console.log('🌱 Starting Production Data Seed...')
 
-    const defaultPassword = await bcrypt.hash('Staff@123', 10)
+    const defaultPassword = await bcrypt.hash(requireEnvPassword('SEED_PASSWORD'), 10)
 
     // 0. CREATE INITIAL COMPANY
     const defaultCompany = await prisma.company.upsert({

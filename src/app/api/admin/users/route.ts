@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import bcrypt from 'bcryptjs'
 import { getManagerPermissions } from '@/lib/permissions'
+import { canAssignRole } from '@/lib/company-scope'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,13 +24,19 @@ export async function GET(req: Request) {
     const storeId = searchParams.get('storeId')
 
     if (storeId) {
+        if (session.user.role === 'Manager') {
+            const membership = await prisma.storeMember.findFirst({ where: { user_id: session.user.id, store_id: storeId, status: 'Active', store: { company_id: session.user.companyId } } })
+            if (!membership) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+        }
         // Return ONLY users who are active members of this specific store
         const storeMembers = await prisma.storeMember.findMany({
             where: {
                 store_id: storeId,
                 status: 'Active',
+                store: { company_id: session.user.companyId },
                 user: {
                     company_id: session.user.companyId,
+                    ...(session.user.role === 'Manager' ? { role: 'Staff' } : {}),
                     ...(status ? { status } : {})
                 }
             },
@@ -125,8 +132,11 @@ export async function POST(req: Request) {
         const perms = await getManagerPermissions(session.user.companyId)
         if (!perms.users.create) return NextResponse.json({ error: 'Permission denied' }, { status: 403 })
         role = 'Staff'
+        base_salary = 0
     }
 
+    if (!canAssignRole(session.user, role || 'Staff')) return NextResponse.json({ error: 'Cannot create a user with that role' }, { status: 403 })
+    if (password && password.length < 12) return NextResponse.json({ error: 'Password must be at least 12 characters' }, { status: 400 })
     if (!name || !email || !password) {
         return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }

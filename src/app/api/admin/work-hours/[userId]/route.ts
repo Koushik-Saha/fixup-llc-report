@@ -56,11 +56,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ userId: 
     // Fetch the user's profile info
     const user = await prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, email: true, role: true, pay_type: true, base_salary: true, createdAt: true }
+        select: { id: true, name: true, email: true, role: true, pay_type: true, base_salary: true, createdAt: true, company_id: true }
     })
 
-    if (!user) {
+    if (!user || user.company_id !== session.user.companyId) {
         return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+    let managerStoreIds: string[] | null = null
+    if (session.user.role === 'Manager') {
+        if (user.role !== 'Staff') return NextResponse.json({ error: 'User not found' }, { status: 404 })
+        const memberships = await prisma.storeMember.findMany({ where: { user_id: session.user.id, status: 'Active', store: { company_id: session.user.companyId } }, select: { store_id: true } })
+        managerStoreIds = memberships.map(m => m.store_id)
+        const shared = await prisma.storeMember.findFirst({ where: { user_id: userId, store_id: { in: managerStoreIds }, status: 'Active' } })
+        if (!shared) return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
     // Fetch reports where this user is an assignee in the date range
@@ -71,7 +79,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ userId: 
         where: {
             report_date: { gte: startDate, lte: endDate },
             status: { in: ['Submitted', 'Verified'] },
-            assignees: { some: { id: userId } }
+            assignees: { some: { id: userId } },
+            store: { company_id: session.user.companyId, ...(managerStoreIds ? { id: { in: managerStoreIds } } : {}) }
         },
         include: {
             store: { select: { id: true, name: true, city: true } },

@@ -6,7 +6,10 @@ import { authOptions } from '@/lib/auth'
 export async function POST(req: Request) {
     try {
         const session = await getServerSession(authOptions)
+        if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
         const body = await req.json()
+        const cap = (v: any, n: number) => typeof v === 'string' ? v.slice(0, n) : v
+        body.message = cap(body.message, 500); body.stack_trace = cap(body.stack_trace, 4000); body.path = cap(body.path, 500); body.payload = null
         
         await logError({
             message: body.message || "Unknown error",

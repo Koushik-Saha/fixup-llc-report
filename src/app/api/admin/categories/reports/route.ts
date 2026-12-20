@@ -22,6 +22,8 @@ export async function POST(req: Request) {
             imageUrls
         } = body
 
+        const category = category_id ? await prisma.category.findUnique({ where: { id: category_id }, select: { company_id: true } }) : null
+        if (category_id && (!category || category.company_id !== session.user.companyId)) return NextResponse.json({ error: 'Category not found' }, { status: 404 })
         if (!category_id) {
             return NextResponse.json({ error: 'Category ID is required' }, { status: 400 })
         }

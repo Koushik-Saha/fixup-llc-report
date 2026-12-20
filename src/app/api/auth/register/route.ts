@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import bcrypt from 'bcryptjs'
+import { rateLimit, clientIp } from '@/lib/rate-limit'
 
 export async function POST(req: Request) {
     try {
+        if (!rateLimit(`register:${clientIp(req)}`, 5, 60*60*1000)) return NextResponse.json({ error: 'Too many attempts' }, { status: 429 })
         const { companyName, subdomain, adminName, adminEmail, adminPassword } = await req.json()
+        if (adminPassword && adminPassword.length < 12) return NextResponse.json({ error: 'Password must be at least 12 characters' }, { status: 400 })
 
         if (!companyName || !adminName || !adminEmail || !adminPassword) {
             return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/lib/auth'
+import { csvCell } from '@/lib/company-scope'
 
 export async function GET(req: Request) {
     const session = await getServerSession(authOptions)
@@ -17,13 +18,15 @@ export async function GET(req: Request) {
         // Fetch all users with their payroll records for the specified year
         const users = await prisma.user.findMany({
             where: {
+                company_id: session.user.companyId,
                 payroll_records: {
                     some: {
                         month_year: { startsWith: year }
                     }
                 }
             },
-            include: {
+            select: {
+                name: true, email: true, role: true, tax_classification: true, tax_id: true,
                 payroll_records: {
                     where: { month_year: { startsWith: year } }
                 }
@@ -68,7 +71,7 @@ export async function GET(req: Request) {
             }
 
             const header = Object.keys(exportData[0]).join(',')
-            const rows = exportData.map(obj => Object.values(obj).map(val => `"${val}"`).join(','))
+            const rows = exportData.map(obj => Object.values(obj).map(csvCell).join(','))
             const csvText = [header, ...rows].join('\n')
 
             const response = new NextResponse(csvText, { status: 200 })

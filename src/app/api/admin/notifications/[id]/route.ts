@@ -10,6 +10,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     const { id } = await params
+    const n = await prisma.notification.findUnique({ where: { id }, select: { company_id: true } })
+    if (!n || n.company_id !== session.user.companyId) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     await prisma.notification.update({ where: { id }, data: { is_read: true } })
     return NextResponse.json({ success: true })
 }
@@ -21,6 +23,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     const { id } = await params
+    const n = await prisma.notification.findUnique({ where: { id }, select: { company_id: true } })
+    if (!n || n.company_id !== session.user.companyId) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     await prisma.notification.delete({ where: { id } })
     return NextResponse.json({ success: true })
 }

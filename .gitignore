@@ -42,3 +42,10 @@ next-env.d.ts
 
 # claude
 .claude/
+
+# junk / local data
+parsed_pdfs*.txt
+scripts/inventory-data.json
+tmp/
+pdf_parser/node_modules/
+test-db.js

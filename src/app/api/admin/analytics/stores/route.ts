@@ -57,7 +57,7 @@ export async function GET(req: Request) {
 
     // Active stores
     const activeStores = await prisma.store.findMany({
-        where: { status: 'Active' },
+        where: { status: 'Active', company_id: session.user.companyId },
         select: { id: true, name: true, city: true }
     })
     const allStoreIds = activeStores.map(s => s.id)
@@ -66,6 +66,7 @@ export async function GET(req: Request) {
     const reports = await prisma.dailyReport.findMany({
         where: {
             store_id: { in: allStoreIds },
+            store: { company_id: session.user.companyId },
             report_date: { gte: startObj, lte: endObj },
             deleted_at: null
         },

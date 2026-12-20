@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { sendPasswordResetToken } from '@/lib/email'
 import crypto from 'crypto'
+import { rateLimit, clientIp } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: Request) {
     try {
+        if (!rateLimit(`forgot:${clientIp(req)}`, 5, 15*60*1000)) return NextResponse.json({ error: 'Too many attempts' }, { status: 429 })
         const { email } = await req.json()
 
         if (!email) {
@@ -18,7 +20,7 @@ export async function POST(req: Request) {
         })
 
         if (!user || user.status !== 'Active') {
-            return NextResponse.json({ error: 'No account found with this email address.' }, { status: 404 })
+            return NextResponse.json({ success: true, message: 'If an account exists, a password reset link has been sent.' })
         }
 
         // Generate a random token
@@ -32,7 +34,7 @@ export async function POST(req: Request) {
         await prisma.user.update({
             where: { email },
             data: {
-                reset_token: resetToken,
+                reset_token: crypto.createHash('sha256').update(resetToken).digest('hex'),
                 reset_token_expiry: tokenExpiry
             }
         })
@@ -40,7 +42,7 @@ export async function POST(req: Request) {
         // Send email
         await sendPasswordResetToken(email, resetToken)
 
-        return NextResponse.json({ success: true, message: 'Password reset link sent successfully.' })
+        return NextResponse.json({ success: true, message: 'If an account exists, a password reset link has been sent.' })
     } catch (error) {
         console.error('Error generating password reset token:', error)
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 })

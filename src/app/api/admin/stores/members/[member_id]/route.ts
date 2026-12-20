@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getManagerPermissions } from '@/lib/permissions'
+import { canAccessCompany } from '@/lib/company-scope'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,8 +36,12 @@ export async function PUT(req: Request, { params }: { params: Promise<{ member_i
         if (!authorized) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    const existing = await prisma.storeMember.findUnique({ where: { id: member_id }, include: { store: { select: { company_id: true } } } })
+    if (!existing || !canAccessCompany(session.user, existing.store.company_id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+
     const body = await req.json()
     const { status, is_reporter } = body
+    if (status !== undefined && !['Active', 'Inactive'].includes(status)) return NextResponse.json({ error: 'Invalid status' }, { status: 400 })
 
     const member = await prisma.storeMember.update({
         where: { id: member_id },
@@ -72,6 +77,9 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ membe
         if (!perms.stores.manage_members) return NextResponse.json({ error: 'Permission denied' }, { status: 403 })
         if (!authorized) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    const existing = await prisma.storeMember.findUnique({ where: { id: member_id }, include: { store: { select: { company_id: true } } } })
+    if (!existing || !canAccessCompany(session.user, existing.store.company_id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
     const member = await prisma.storeMember.delete({
         where: { id: member_id }

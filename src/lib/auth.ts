@@ -2,6 +2,7 @@ import { NextAuthOptions } from "next-auth"
 import CredentialsProvider from "next-auth/providers/credentials"
 import prisma from "@/lib/prisma"
 import bcrypt from "bcryptjs"
+import { rateLimit } from "@/lib/rate-limit"
 
 export const authOptions: NextAuthOptions = {
     providers: [
@@ -13,9 +14,8 @@ export const authOptions: NextAuthOptions = {
                 totpCode: { label: "2FA Code", type: "text", optional: true }
             },
             async authorize(credentials) {
-                if (!credentials?.email || !credentials?.password) {
-                    return null
-                }
+                if (!credentials?.email || !credentials?.password) return null
+                if (!rateLimit(`login:${credentials.email.toLowerCase()}`, 10, 15*60*1000)) return null
 
                 const user = await prisma.user.findUnique({
                     where: { email: credentials.email },
@@ -94,6 +94,7 @@ export const authOptions: NextAuthOptions = {
                     name: user.name,
                     role: user.role,
                     storeId: storeId,
+                    status: user.status,
                     companyId: user.company_id
                 }
             }

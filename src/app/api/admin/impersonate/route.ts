@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getToken, encode } from 'next-auth/jwt'
 import prisma from '@/lib/prisma'
+import { canImpersonate } from '@/lib/company-scope'
 
 export async function POST(req: NextRequest) {
     const adminToken = await getToken({ req, secret: process.env.NEXTAUTH_SECRET })
@@ -8,15 +9,17 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { userId } = await req.json()
+    const { userId, reason } = await req.json()
     if (!userId) return NextResponse.json({ error: 'userId required' }, { status: 400 })
+    if (!reason || String(reason).trim().length < 5) return NextResponse.json({ error: 'A reason (min 5 chars) is required to impersonate' }, { status: 400 })
 
     const targetUser = await prisma.user.findUnique({
         where: { id: userId },
         include: { storeMembers: { where: { status: 'Active' }, select: { store_id: true }, take: 1 } }
     })
 
-    if (!targetUser || targetUser.status !== 'Active') {
+    // Strictly same-company (even for SuperAdmin), never Admin/SuperAdmin/self
+    if (!targetUser || !canImpersonate({ id: adminToken.id as string, role: adminToken.role as string, companyId: adminToken.companyId as string }, targetUser)) {
         return NextResponse.json({ error: 'User not found or inactive' }, { status: 404 })
     }
 
@@ -38,6 +41,12 @@ export async function POST(req: NextRequest) {
         maxAge: 60 * 60, // 1-hour impersonation window
     })
 
+    // Audit first, fail closed: no audit entry, no impersonation session
+    try {
+        await prisma.systemLog.create({ data: { user_id: adminToken.id as string, action: 'IMPERSONATE_START', entity: 'User', entity_id: targetUser.id, details: JSON.stringify({ reason: String(reason).trim().slice(0, 500), targetRole: targetUser.role, targetCompanyId: targetUser.company_id }) } })
+    } catch {
+        return NextResponse.json({ error: 'Audit log failed; impersonation denied' }, { status: 500 })
+    }
     const redirectTo =
         targetUser.role === 'Staff' ? '/staff/home' :
         targetUser.role === 'Manager' ? '/admin/todays-reports' :

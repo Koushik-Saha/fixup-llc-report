@@ -20,6 +20,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         const startDateStr = searchParams.get('startDate')
         const endDateStr = searchParams.get('endDate')
 
+        const category = await prisma.category.findUnique({ where: { id }, select: { company_id: true } })
+        if (!category || category.company_id !== session.user.companyId) return NextResponse.json({ error: 'Not found' }, { status: 404 })
         const where: any = { category_id: id }
 
         if (status) {
