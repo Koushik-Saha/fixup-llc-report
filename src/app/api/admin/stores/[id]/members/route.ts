@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getManagerPermissions } from '@/lib/permissions'
+import { canAccessCompany } from '@/lib/company-scope'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,8 +14,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
     const store_id = (await params).id
 
+    const store = await prisma.store.findUnique({ where: { id: store_id }, select: { company_id: true } })
+    if (!store || !canAccessCompany(session.user, store.company_id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    if (session.user.role === 'Manager') {
+        const membership = await prisma.storeMember.findFirst({ where: { user_id: session.user.id, store_id, status: 'Active' } })
+        if (!membership) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    }
+
     const members = await prisma.storeMember.findMany({
-        where: { store_id },
+        where: { store_id, store: { company_id: store.company_id }, user: { company_id: store.company_id } },
         include: {
             user: { select: { name: true, email: true, status: true, role: true } }
         },
@@ -46,8 +54,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const { user_id, is_reporter } = body
 
     // Check limits
-    const store = await prisma.store.findUnique({
-        where: { id: store_id },
+    const store = await prisma.store.findFirst({
+        where: { id: store_id, ...(session.user.role === 'SuperAdmin' ? {} : { company_id: session.user.companyId }) },
         include: { _count: { select: { members: { where: { status: 'Active', user: { role: 'Staff' } } } } } }
     })
 
@@ -56,8 +64,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // If we are adding an active staff member, check the count
     const activeStaffCount = store._count.members
 
-    const targetUser = await prisma.user.findUnique({ where: { id: user_id }, select: { role: true } })
-    if (!targetUser) return NextResponse.json({ error: 'Target user not found' }, { status: 404 })
+    const targetUser = await prisma.user.findUnique({ where: { id: user_id }, select: { role: true, company_id: true } })
+    if (!targetUser || targetUser.company_id !== store.company_id) return NextResponse.json({ error: 'Target user not found' }, { status: 404 })
+    if (session.user.role === 'Manager' && targetUser.role !== 'Staff') return NextResponse.json({ error: 'Managers can only assign Staff' }, { status: 403 })
     const isTargetStaff = targetUser.role === 'Staff'
 
     // Check if member already exists (including inactive ones)

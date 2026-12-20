@@ -18,10 +18,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             return NextResponse.json({ error: 'Invalid status provided' }, { status: 400 })
         }
 
-        const anomaly = await prisma.anomaly.update({
-            where: { id },
-            data: { status }
-        })
+        const existing = await prisma.anomaly.findUnique({ where: { id }, include: { report: { include: { store: { select: { company_id: true } } } } } })
+        if (!existing || existing.report.store.company_id !== session.user.companyId) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+        const anomaly = await prisma.anomaly.update({ where: { id }, data: { status } })
 
         // Log the action
         await prisma.systemLog.create({

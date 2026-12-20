@@ -17,7 +17,7 @@ export async function GET(req: Request) {
     const cronSecret = process.env.CRON_SECRET
     
     // In local dev, we might not have a cron secret, so allow bypass or strict check
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 

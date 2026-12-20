@@ -5,6 +5,7 @@ import prisma from '@/lib/prisma'
 import { verifySync } from 'otplib'
 import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
+import { rateLimit } from '@/lib/rate-limit'
 
 // POST /api/auth/2fa/verify — verify TOTP code during setup, then enable 2FA
 export async function POST(req: Request) {
@@ -15,6 +16,7 @@ export async function POST(req: Request) {
     // action: 'enable' (during setup), 'check' (during login flow check from session temp)
 
     const userId = session.user.id as string
+    if (!rateLimit(`2fa:${userId}`, 10, 15*60*1000)) return NextResponse.json({ error: 'Too many attempts' }, { status: 429 })
     const user = await prisma.user.findUnique({ where: { id: userId } })
     if (!user || !user.totp_secret) {
         return NextResponse.json({ error: 'No 2FA setup in progress' }, { status: 400 })

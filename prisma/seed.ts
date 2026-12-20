@@ -2,10 +2,12 @@ import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcryptjs'
 
 const prisma = new PrismaClient()
+function requireEnvPassword(name: string): string { const v = process.env[name]; if (!v || v.length < 12) throw new Error(`${name} env var (min 12 chars) is required`); return v }
+
 
 async function main() {
-  const adminPassword = await bcrypt.hash('Admin@123', 10)
-  const staffPassword = await bcrypt.hash('Staff@123', 10)
+  const adminPassword = await bcrypt.hash(requireEnvPassword('SEED_PASSWORD'), 10)
+  const staffPassword = await bcrypt.hash(requireEnvPassword('SEED_PASSWORD'), 10)
 
   // Seed Company first
   const company = await prisma.company.upsert({

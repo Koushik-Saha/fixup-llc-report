@@ -73,11 +73,13 @@ function UsersPage() {
     }
 
     const handleImpersonate = async (userId: string) => {
+        const reason = window.prompt('Reason for impersonating this user (required, audit-logged):')
+        if (!reason || reason.trim().length < 5) { toast.error('A reason is required'); return }
         try {
             const res = await fetch('/api/admin/impersonate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userId })
+                body: JSON.stringify({ userId, reason })
             })
             const data = await res.json()
             if (res.ok) {
@@ -197,7 +199,9 @@ function UsersPage() {
                                                 <Link href={`/admin/users/${user.id}/edit`} className="text-blue-600 hover:text-blue-900">Edit</Link>
                                                 {!isManager && user.status === 'Active' && (
                                                     <>
-                                                        <button onClick={() => handleImpersonate(user.id)} className="text-indigo-600 hover:text-indigo-900">Login As</button>
+                                                        {!['Admin', 'SuperAdmin'].includes(user.role) && user.id !== session?.user?.id && (
+                                                            <button onClick={() => handleImpersonate(user.id)} className="text-indigo-600 hover:text-indigo-900">Login As</button>
+                                                        )}
                                                         <button onClick={() => requestDelete(user.id)} className="text-red-600 hover:text-red-900">Deactivate</button>
                                                     </>
                                                 )}

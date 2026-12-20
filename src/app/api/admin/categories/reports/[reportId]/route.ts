@@ -23,7 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ reportId
             }
         })
 
-        if (!report) {
+        if (!report || report.category.company_id !== session.user.companyId) {
             return NextResponse.json({ error: 'Report not found' }, { status: 404 })
         }
 

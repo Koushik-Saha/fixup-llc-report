@@ -16,8 +16,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    if (newPassword.length < 6) {
-        return NextResponse.json({ error: 'New password must be at least 6 characters' }, { status: 400 })
+    if (newPassword.length < 12) {
+        return NextResponse.json({ error: 'New password must be at least 12 characters' }, { status: 400 })
     }
 
     const user = await prisma.user.findUnique({

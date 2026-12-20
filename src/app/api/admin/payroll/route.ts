@@ -55,6 +55,7 @@ export async function GET(req: Request) {
         const logs = await prisma.timeLog.findMany({
             where: {
                 clock_in: { gte: startDate, lt: endDate },
+                user: { company_id: session.user.companyId },
                 status: 'Approved',
                 clock_out: { not: null } // Only count finished punches
             },

@@ -26,17 +26,20 @@ export async function POST(req: Request) {
         }
     })
 
-    const { filename, contentType } = await req.json()
+    const { filename, contentType, fileSize } = await req.json()
+    const ALLOWED: Record<string,string> = { 'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic','application/pdf':'pdf' }
+    if (!ALLOWED[contentType]) return NextResponse.json({ error: 'File type not allowed' }, { status: 400 })
+    if (fileSize && Number(fileSize) > 10*1024*1024) return NextResponse.json({ error: 'File too large (max 10MB)' }, { status: 400 })
 
     if (!filename || !contentType) {
         return NextResponse.json({ error: 'Filename and contentType are required' }, { status: 400 })
     }
 
     try {
-        const ext = filename.split('.').pop()
+        const ext = ALLOWED[contentType]
         const uniqueFilename = `${uuidv4()}.${ext}`
         const folder = ['Admin', 'SuperAdmin', 'Manager'].includes(session.user.role) ? 'admin_edits' : session.user.storeId
-        const key = `reports/${folder}/${new Date().toISOString().split('T')[0]}/${uniqueFilename}`
+        const key = `reports/${session.user.companyId}/${folder}/${new Date().toISOString().split('T')[0]}/${uniqueFilename}`
 
         const command = new PutObjectCommand({
             Bucket: process.env.AWS_S3_BUCKET_NAME!,
@@ -44,7 +47,7 @@ export async function POST(req: Request) {
             ContentType: contentType,
         })
 
-        const presignedUrl = await getSignedUrl(s3, command, { expiresIn: 3600 }) // 1 hour expiration
+        const presignedUrl = await getSignedUrl(s3, command, { expiresIn: 600 }) // 1 hour expiration
 
         const publicUrl = `https://${process.env.AWS_S3_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}`
 
