@@ -5,6 +5,7 @@ import Link from "next/link"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -120,19 +121,19 @@ export default function ReportDetailPage({ params }: { params: Promise<{ id: str
                 <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-y divide-gray-100">
                     <div className="p-4 sm:p-5">
                         <p className="text-xs text-gray-400 font-medium uppercase tracking-wide">Cash</p>
-                        <p className="text-xl font-bold text-green-700 mt-1">${Number(report.cash_amount).toFixed(2)}</p>
+                        <p className="text-xl font-bold text-green-700 mt-1">{formatMoney(Number(report.cash_amount))}</p>
                     </div>
                     <div className="p-4 sm:p-5">
                         <p className="text-xs text-gray-400 font-medium uppercase tracking-wide">Card</p>
-                        <p className="text-xl font-bold text-blue-700 mt-1">${Number(report.card_amount).toFixed(2)}</p>
+                        <p className="text-xl font-bold text-blue-700 mt-1">{formatMoney(Number(report.card_amount))}</p>
                     </div>
                     <div className="p-4 sm:p-5">
                         <p className="text-xs text-gray-400 font-medium uppercase tracking-wide">Expenses</p>
-                        <p className="text-xl font-bold text-red-600 mt-1">-${Number(report.expenses_amount || 0).toFixed(2)}</p>
+                        <p className="text-xl font-bold text-red-600 mt-1">-{formatMoney(Number(report.expenses_amount || 0))}</p>
                     </div>
                     <div className="p-4 sm:p-5">
                         <p className="text-xs text-gray-400 font-medium uppercase tracking-wide">Payouts</p>
-                        <p className="text-xl font-bold text-red-600 mt-1">-${Number(report.payouts_amount || 0).toFixed(2)}</p>
+                        <p className="text-xl font-bold text-red-600 mt-1">-{formatMoney(Number(report.payouts_amount || 0))}</p>
                     </div>
                 </div>
 
@@ -140,11 +141,11 @@ export default function ReportDetailPage({ params }: { params: Promise<{ id: str
                 <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-gray-100">
                     <div className="p-4 sm:p-5 flex justify-between items-center">
                         <p className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Net Cash</p>
-                        <p className="text-lg font-bold text-gray-800">${netCash.toFixed(2)}</p>
+                        <p className="text-lg font-bold text-gray-800">{formatMoney(netCash)}</p>
                     </div>
                     <div className="p-4 sm:p-5 flex justify-between items-center bg-gray-50 rounded-b-xl sm:rounded-none sm:rounded-br-xl">
                         <p className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Total Sales</p>
-                        <p className="text-2xl font-black text-gray-900">${Number(report.total_amount).toFixed(2)}</p>
+                        <p className="text-2xl font-black text-gray-900">{formatMoney(Number(report.total_amount))}</p>
                     </div>
                 </div>
             </div>
@@ -189,14 +190,14 @@ export default function ReportDetailPage({ params }: { params: Promise<{ id: str
                                         </td>
                                         <td className="px-4 py-2.5 text-gray-800 font-medium">{item.description}</td>
                                         <td className="px-4 py-2.5 whitespace-nowrap text-right text-gray-600">{item.quantity}</td>
-                                        <td className="px-4 py-2.5 whitespace-nowrap text-right text-gray-600">${Number(item.unit_price).toFixed(2)}</td>
-                                        <td className="px-4 py-2.5 whitespace-nowrap text-right font-semibold text-gray-900">${(item.quantity * Number(item.unit_price)).toFixed(2)}</td>
+                                        <td className="px-4 py-2.5 whitespace-nowrap text-right text-gray-600">{formatMoney(Number(item.unit_price))}</td>
+                                        <td className="px-4 py-2.5 whitespace-nowrap text-right font-semibold text-gray-900">{formatMoney((item.quantity * Number(item.unit_price)))}</td>
                                     </tr>
                                 ))}
                                 <tr className="bg-gray-50">
                                     <td colSpan={4} className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide">Total Itemized Revenue:</td>
                                     <td className="px-4 py-3 text-right text-sm font-bold text-gray-900 border-t border-gray-200">
-                                        ${report.sale_items.reduce((sum: number, item: any) => sum + (item.quantity * Number(item.unit_price)), 0).toFixed(2)}
+                                        {formatMoney(report.sale_items.reduce((sum: number, item: any) => sum + (item.quantity * Number(item.unit_price)), 0))}
                                     </td>
                                 </tr>
                             </tbody>

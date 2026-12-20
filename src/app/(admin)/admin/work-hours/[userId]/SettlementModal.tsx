@@ -3,6 +3,7 @@ import { useState, useEffect } from "react"
 import { generateWorkSettlementPDF } from "@/lib/export-utils"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 
@@ -26,7 +27,7 @@ export default function SettlementModal({ isOpen, onClose, user, shifts: initial
     const [dateError, setDateError] = useState("")
 
     // Adjustments
-    const [rate, setRate] = useState(Number(user.base_salary) || 0)
+    const [rate, setRate] = useState(Number(Number(user.base_salary || 0).toFixed(2)))
     const [reviewBonus, setReviewBonus] = useState(0)
     const [totalCash, setTotalCash] = useState(0)
     const [totalSpend, setTotalSpend] = useState(0)
@@ -92,7 +93,7 @@ export default function SettlementModal({ isOpen, onClose, user, shifts: initial
                 shifts,
                 { startDate, endDate },
                 { rate, reviewBonus, totalCash, totalSpend },
-                "FixItUp Store Network"
+                "FixUp Store Network"
             )
             onClose()
         } catch (error) {
@@ -118,7 +119,7 @@ export default function SettlementModal({ isOpen, onClose, user, shifts: initial
                             <span className="text-gray-300">|</span>
                             <h3 className="text-lg font-bold text-gray-900">PDF Preview</h3>
                         </div>
-                        <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+                        <button onClick={onClose} aria-label="Close settlement dialog" className="text-gray-600 hover:text-gray-800">
                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" /></svg>
                         </button>
                     </div>
@@ -127,7 +128,7 @@ export default function SettlementModal({ isOpen, onClose, user, shifts: initial
                         <div className="text-center mb-6 pb-4 border-b border-gray-200">
                             <h2 className="text-2xl font-black text-gray-900">{user.name}</h2>
                             <p className="text-gray-500 text-sm mt-1">{displayPeriod}</p>
-                            <p className="text-gray-400 text-xs mt-0.5">FixItUp Store Network</p>
+                            <p className="text-gray-600 text-xs mt-0.5">FixUp Store Network</p>
                         </div>
 
                         <div className="rounded-lg overflow-hidden border border-gray-200 mb-6">
@@ -164,15 +165,15 @@ export default function SettlementModal({ isOpen, onClose, user, shifts: initial
                         <div className="border border-gray-200 rounded-lg overflow-hidden">
                             <div className="divide-y divide-gray-100">
                                 <div className="flex justify-between px-4 py-2.5 text-sm"><span className="text-gray-600">Total Hours</span><span className="font-semibold text-gray-900">{totalHours.toFixed(2)}h</span></div>
-                                <div className="flex justify-between px-4 py-2.5 text-sm"><span className="text-gray-600">Hourly Rate</span><span className="font-semibold text-gray-900">${rate.toFixed(2)}</span></div>
-                                <div className="flex justify-between px-4 py-2.5 text-sm bg-gray-50"><span className="font-bold text-gray-800">Total Salary</span><span className="font-bold text-gray-900">${totalSalary.toFixed(2)}</span></div>
-                                {reviewBonus > 0 && <div className="flex justify-between px-4 py-2.5 text-sm"><span className="text-gray-600">Review Bonus</span><span className="font-semibold text-green-600">+ ${reviewBonus.toFixed(2)}</span></div>}
-                                <div className="flex justify-between px-4 py-2.5 text-sm"><span className="text-gray-600">Cash Deduction (Net)</span><span className="font-semibold text-red-600">− ${netCashDeduction.toFixed(2)}</span></div>
+                                <div className="flex justify-between px-4 py-2.5 text-sm"><span className="text-gray-600">Hourly Rate</span><span className="font-semibold text-gray-900">{formatMoney(rate)}</span></div>
+                                <div className="flex justify-between px-4 py-2.5 text-sm bg-gray-50"><span className="font-bold text-gray-800">Total Salary</span><span className="font-bold text-gray-900">{formatMoney(totalSalary)}</span></div>
+                                {reviewBonus > 0 && <div className="flex justify-between px-4 py-2.5 text-sm"><span className="text-gray-600">Review Bonus</span><span className="font-semibold text-green-600">+ {formatMoney(reviewBonus)}</span></div>}
+                                <div className="flex justify-between px-4 py-2.5 text-sm"><span className="text-gray-600">Cash Deduction (Net)</span><span className="font-semibold text-red-600">− {formatMoney(netCashDeduction)}</span></div>
                                 <div className="px-4 py-1 text-xs text-gray-400 bg-gray-50">(Total Cash ${totalCash} − Store Spend ${totalSpend})</div>
                             </div>
                             <div className="bg-blue-600 px-4 py-4 flex justify-between items-center">
                                 <span className="text-white font-black text-base uppercase tracking-wider">Total Due</span>
-                                <span className={`font-black text-2xl ${totalDue >= 0 ? 'text-white' : 'text-red-300'}`}>${totalDue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                                <span className={`font-black text-2xl ${totalDue >= 0 ? 'text-white' : 'text-red-300'}`}>{formatMoney(totalDue)}</span>
                             </div>
                         </div>
                         <p className="text-center text-xs text-gray-400 mt-4">Generated {dayjs().format('MMMM D, YYYY h:mm A')}</p>
@@ -259,22 +260,22 @@ export default function SettlementModal({ isOpen, onClose, user, shifts: initial
                         <div className="space-y-4">
                             <div>
                                 <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Hourly Rate ($)</label>
-                                <input type="number" value={rate} onChange={e => setRate(Number(e.target.value))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none" />
+                                <input type="number" step="0.01" min="0" value={rate} onChange={e => setRate(Number(e.target.value))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none" />
                             </div>
                             <div>
                                 <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Review Bonus ($)</label>
-                                <input type="number" value={reviewBonus} onChange={e => setReviewBonus(Number(e.target.value))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none" />
+                                <input type="number" step="0.01" min="0" value={reviewBonus} onChange={e => setReviewBonus(Number(e.target.value))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none" />
                                 <p className="text-[10px] text-gray-400 mt-1 italic">Add reviews bonus (e.g. 5 reviews × $5)</p>
                             </div>
                         </div>
                         <div className="space-y-4">
                             <div>
                                 <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Total Cash Handled ($)</label>
-                                <input type="number" value={totalCash} onChange={e => setTotalCash(Number(e.target.value))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none" />
+                                <input type="number" step="0.01" min="0" value={totalCash} onChange={e => setTotalCash(Number(e.target.value))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none" />
                             </div>
                             <div>
                                 <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Total Store Spend ($)</label>
-                                <input type="number" value={totalSpend} onChange={e => setTotalSpend(Number(e.target.value))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none" />
+                                <input type="number" step="0.01" min="0" value={totalSpend} onChange={e => setTotalSpend(Number(e.target.value))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none" />
                                 <p className="text-[10px] text-gray-400 mt-1 italic">Store items paid by staff out of cash pocket</p>
                             </div>
                         </div>
@@ -299,12 +300,12 @@ export default function SettlementModal({ isOpen, onClose, user, shifts: initial
                     <div className="bg-gray-900 rounded-xl p-5 text-white text-center shadow-lg">
                         <p className="text-xs font-bold text-gray-400 uppercase tracking-[0.2em] mb-1">Final Net Payment</p>
                         <p className={`text-5xl font-black ${totalDue >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                            ${totalDue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                            {formatMoney(totalDue)}
                         </p>
                         <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[10px] text-gray-500 font-medium uppercase tracking-widest">
-                            <span>Earnings: ${(totalSalary + reviewBonus).toFixed(2)}</span>
+                            <span>Earnings: {formatMoney((totalSalary + reviewBonus))}</span>
                             <span className="text-gray-700 font-bold">•</span>
-                            <span>Deductions: ${netCashDeduction.toFixed(2)}</span>
+                            <span>Deductions: {formatMoney(netCashDeduction)}</span>
                         </div>
                     </div>
                 </div>

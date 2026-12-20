@@ -53,6 +53,13 @@ model Store {
   block       String?
   status      String        @default("Active") // 'Active' or 'Inactive'
   max_members Int           @default(3)
+  // Per-store reporting clock: "today" and the Missing-report deadline are
+  // evaluated in this timezone. A report is Missing only at/after
+  // report_cutoff_time + report_grace_minutes store-local time (closed days
+  // excluded); before that it is Pending. See src/lib/time.ts.
+  timezone             String @default("America/Los_Angeles") // IANA timezone
+  report_cutoff_time   String @default("21:00") // HH:MM store-local
+  report_grace_minutes Int    @default(60)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
   operating_hours Json?     @default("{\"Monday\": {\"isOpen\": true, \"open\": \"10:00\", \"close\": \"20:00\"}, \"Tuesday\": {\"isOpen\": true, \"open\": \"10:00\", \"close\": \"20:00\"}, \"Wednesday\": {\"isOpen\": true, \"open\": \"10:00\", \"close\": \"20:00\"}, \"Thursday\": {\"isOpen\": true, \"open\": \"10:00\", \"close\": \"20:00\"}, \"Friday\": {\"isOpen\": true, \"open\": \"10:00\", \"close\": \"20:00\"}, \"Saturday\": {\"isOpen\": true, \"open\": \"10:00\", \"close\": \"20:00\"}, \"Sunday\": {\"isOpen\": true, \"open\": \"10:00\", \"close\": \"20:00\"}}")

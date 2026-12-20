@@ -103,7 +103,7 @@ export async function sendPasswordResetToken(email: string, token: string) {
         await resend.emails.send({
             from: FROM_EMAIL,
             to: email,
-            subject: '🔐 Password Reset Request – FixItUp',
+            subject: '🔐 Password Reset Request – FixUp',
             html: `
 <!DOCTYPE html>
 <html lang="en">
@@ -117,7 +117,7 @@ export async function sendPasswordResetToken(email: string, token: string) {
         <tr>
           <td align="center" style="padding-bottom:24px;">
             <div style="display:inline-block;background:#1e293b;border-radius:12px;padding:12px 24px;">
-              <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:0.5px;">⚡ FixItUp</span>
+              <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:0.5px;">⚡ FixUp</span>
             </div>
           </td>
         </tr>
@@ -203,7 +203,7 @@ export async function sendPasswordResetToken(email: string, token: string) {
         <tr>
           <td align="center" style="padding-top:24px;">
             <p style="margin:0;font-size:12px;color:#94a3b8;">
-              © ${new Date().getFullYear()} FixItUp · This is an automated message, please do not reply.
+              © ${new Date().getFullYear()} FixUp · This is an automated message, please do not reply.
             </p>
           </td>
         </tr>

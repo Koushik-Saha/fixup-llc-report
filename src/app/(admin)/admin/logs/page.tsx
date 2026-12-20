@@ -7,6 +7,7 @@ import { Pagination } from "@/components/Pagination"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -81,7 +82,7 @@ function AdminActivityLogsContent() {
 
             <div className="bg-white p-4 rounded-lg shadow space-y-4">
                 <input type="text" placeholder="Search by store or user name..." className="w-full px-4 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500" value={search} onChange={e => { setSearch(e.target.value); setPage(1); push({ search: e.target.value, page: '1' }) }} />
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-4 items-end">
                     <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Filter by Store</label>
                         <select className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500" value={storeId} onChange={e => handle(setStoreId, 'storeId')(e.target.value)}>
@@ -89,7 +90,7 @@ function AdminActivityLogsContent() {
                             {stores.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                         </select>
                     </div>
-                    <div>
+                    <div className="md:col-span-2">
                         <label className="block text-sm font-medium text-gray-700 mb-1">Filter by User</label>
                         <select className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500" value={userId} onChange={e => handle(setUserId, 'userId')(e.target.value)}>
                             <option value="">All Users</option>
@@ -113,8 +114,8 @@ function AdminActivityLogsContent() {
             {loading ? (
                 <div className="bg-white p-6 shadow rounded-lg max-w-full"><SkeletonRow rows={6} /></div>
             ) : (
-                <div className="bg-white shadow rounded-lg overflow-hidden overflow-x-auto">
-                    <table className="min-w-full divide-y border-gray-200">
+                <div className="bg-white shadow rounded-lg overflow-x-auto">
+                    <table className="table-sticky-edges min-w-[1000px] w-full divide-y border-gray-200">
                         <thead className="bg-gray-50">
                             <tr>
                                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Timestamp</th>
@@ -130,12 +131,12 @@ function AdminActivityLogsContent() {
                                 try { detailsObj = JSON.parse(log.details || '{}') } catch (e) { }
                                 let actionText = 'Performed an action'
                                 if (log.action === 'USER_LOGIN') actionText = 'Logged into the portal.'
-                                else if (log.action === 'REPORT_CREATE') actionText = `Submitted a Daily Report for $${detailsObj.total || 0}.`
+                                else if (log.action === 'REPORT_CREATE') actionText = `Submitted a Daily Report for ${formatMoney(detailsObj.total || 0)}.`
                                 else if (log.action === 'REPORT_EDIT') {
                                     actionText = `Edited a Daily Report`
                                     const changes = []
-                                    if (detailsObj.cash && String(detailsObj.cash.old) !== String(detailsObj.cash.new)) changes.push(`Cash: $${detailsObj.cash.old} → $${detailsObj.cash.new}`)
-                                    if (detailsObj.card && String(detailsObj.card.old) !== String(detailsObj.card.new)) changes.push(`Card: $${detailsObj.card.old} → $${detailsObj.card.new}`)
+                                    if (detailsObj.cash && String(detailsObj.cash.old) !== String(detailsObj.cash.new)) changes.push(`Cash: ${formatMoney(detailsObj.cash.old)} → ${formatMoney(detailsObj.cash.new)}`)
+                                    if (detailsObj.card && String(detailsObj.card.old) !== String(detailsObj.card.new)) changes.push(`Card: ${formatMoney(detailsObj.card.old)} → ${formatMoney(detailsObj.card.new)}`)
                                     if (changes.length > 0) actionText += ` (${changes.join(' | ')})`
                                 }
                                 else if (log.action === 'REPORT_STATUS_UPDATE') actionText = `Updated Report Status to ${detailsObj.new_status}`

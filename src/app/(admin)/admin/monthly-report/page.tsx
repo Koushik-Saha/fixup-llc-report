@@ -7,6 +7,7 @@ import { generateMonthlyReportPDF, generateMonthlyReportCSV } from "@/lib/export
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -250,23 +251,23 @@ function MonthlyReportContent() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         <div className="bg-white rounded-lg shadow p-4 border-t-4 border-indigo-500">
                             <p className="text-xs text-gray-500 font-medium uppercase tracking-wide">Total Revenue</p>
-                            <p className="text-xl font-bold text-indigo-600 mt-1">${tRevenue.toFixed(2)}</p>
+                            <p className="text-xl font-bold text-indigo-600 mt-1">{formatMoney(tRevenue)}</p>
                         </div>
                         <div className="bg-white rounded-lg shadow p-4 border-t-4 border-orange-400 font-medium">
                             <p className="text-xs text-gray-500 uppercase tracking-wide">Cash</p>
-                            <p className="text-xl font-bold text-orange-600 mt-1">${tCash.toFixed(2)}</p>
+                            <p className="text-xl font-bold text-orange-600 mt-1">{formatMoney(tCash)}</p>
                         </div>
                         <div className="bg-white rounded-lg shadow p-4 border-t-4 border-blue-500">
                             <p className="text-xs text-gray-500 font-medium uppercase tracking-wide">Card</p>
-                            <p className="text-xl font-bold text-blue-600 mt-1">${tCard.toFixed(2)}</p>
+                            <p className="text-xl font-bold text-blue-600 mt-1">{formatMoney(tCard)}</p>
                         </div>
                         <div className="bg-white rounded-lg shadow p-4 border-t-4 border-red-500">
                             <p className="text-xs text-gray-500 font-medium uppercase tracking-wide">Expenses</p>
-                            <p className="text-xl font-bold text-red-600 mt-1">${tExp.toFixed(2)}</p>
+                            <p className="text-xl font-bold text-red-600 mt-1">{formatMoney(tExp)}</p>
                         </div>
                         <div className="bg-white rounded-lg shadow p-4 border-t-4 border-emerald-500">
                             <p className="text-xs text-gray-500 font-medium uppercase tracking-wide">Balance</p>
-                            <p className="text-xl font-bold text-emerald-600 mt-1">${balance.toFixed(2)}</p>
+                            <p className="text-xl font-bold text-emerald-600 mt-1">{formatMoney(balance)}</p>
                         </div>
                         <div className="bg-white rounded-lg shadow p-4 border-t-4 border-emerald-400">
                             <p className="text-xs text-gray-500 font-medium uppercase tracking-wide">Submitted</p>
@@ -283,9 +284,9 @@ function MonthlyReportContent() {
             {/* Main View Block (Table or Calendar) */}
             <div className="bg-white shadow rounded-xl overflow-hidden">
                 {!storeId ? (
-                    <div className="p-10 text-center text-gray-400 text-sm">Select a store above to view the monthly report.</div>
+                    <div className="p-10 text-center text-gray-600 text-sm">Select a store above to view the monthly report.</div>
                 ) : loading ? (
-                    <div className="p-10 text-center text-gray-400 animate-pulse">Loading...</div>
+                    <div className="p-10 text-center text-gray-600 animate-pulse">Loading...</div>
                 ) : viewMode === 'calendar' ? (
                     (() => {
                         const startDay = dayjs(month).startOf('month').startOf('week')
@@ -329,7 +330,7 @@ function MonthlyReportContent() {
                                             let linkUrl = ''
 
                                             if (!isCurrentMonth) {
-                                                cellBg = 'bg-gray-50/50 text-gray-400'
+                                                cellBg = 'bg-gray-50/50 text-gray-600'
                                             } else if (isFiltered) {
                                                 cellBg = 'bg-gray-50/70 text-gray-300 opacity-45'
                                             } else if (isMissing) {
@@ -359,7 +360,7 @@ function MonthlyReportContent() {
                                             const cellContent = (
                                                 <div className={`flex flex-col h-full min-h-[135px] p-2.5 border-t-2 ${borderStyle} ${cellBg} relative transition-all`}>
                                                     <div className="flex justify-between items-center mb-1.5">
-                                                        <span className={`text-xs font-bold ${!isCurrentMonth ? 'text-gray-400' : isToday ? 'bg-indigo-600 text-white rounded-full w-5 h-5 flex items-center justify-center' : 'text-gray-700'}`}>
+                                                        <span className={`text-xs font-bold ${!isCurrentMonth ? 'text-gray-600' : isToday ? 'bg-indigo-600 text-white rounded-full w-5 h-5 flex items-center justify-center' : 'text-gray-700'}`}>
                                                             {date.date()}
                                                         </span>
                                                         {isMissing && (
@@ -373,15 +374,15 @@ function MonthlyReportContent() {
                                                         <div className="space-y-1 text-[10px] font-semibold text-gray-600 mt-auto">
                                                             <div className={`flex justify-between ${tRevenue > 500 ? 'text-red-600' : 'text-indigo-700'} font-black text-lg border-b border-gray-100 pb-0.5 mb-0.5`}>
                                                                 <span>Rev:</span>
-                                                                <span>${tRevenue.toFixed(2)}</span>
+                                                                <span>{formatMoney(tRevenue)}</span>
                                                             </div>
                                                             <div className="flex justify-between text-slate-500 font-medium">
                                                                 <span>Cash:</span>
-                                                                <span>${tCash.toFixed(2)}</span>
+                                                                <span>{formatMoney(tCash)}</span>
                                                             </div>
                                                             <div className="flex justify-between text-blue-600 font-medium">
                                                                 <span>Card:</span>
-                                                                <span>${tCard.toFixed(2)}</span>
+                                                                <span>{formatMoney(tCard)}</span>
                                                             </div>
                                                         </div>
                                                     )}
@@ -416,7 +417,7 @@ function MonthlyReportContent() {
                     })()
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-gray-200">
+                        <table className="table-sticky-edges min-w-[1100px] w-full divide-y divide-gray-200">
                             <thead className="bg-gray-50">
                                 <tr>
                                     <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
@@ -433,7 +434,7 @@ function MonthlyReportContent() {
                             <tbody className="bg-white divide-y divide-gray-100">
                                 {data.length === 0 ? (
                                     <tr>
-                                        <td colSpan={9} className="px-5 py-10 text-center text-gray-400">No data for this month yet.</td>
+                                        <td colSpan={9} className="px-5 py-10 text-center text-gray-600">No data for this month yet.</td>
                                     </tr>
                                 ) : data.map(row => {
                                     const isMissing = row.status === 'Missing'
@@ -445,19 +446,19 @@ function MonthlyReportContent() {
                                                 {dayjs.utc(row.report_date).format('ddd, M/D/YYYY')}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-right font-black text-indigo-700">
-                                                {!isMissing ? `$${(Number(row.cash_amount || 0) + Number(row.card_amount || 0)).toFixed(2)}` : <span className="text-gray-300">—</span>}
+                                                {!isMissing ? `${formatMoney((Number(row.cash_amount || 0) + Number(row.card_amount || 0)))}` : <span className="text-gray-600">—</span>}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-right text-slate-600 font-medium">
-                                                {!isMissing ? `$${Number(row.cash_amount || 0).toFixed(2)}` : <span className="text-gray-300">—</span>}
+                                                {!isMissing ? `${formatMoney(Number(row.cash_amount || 0))}` : <span className="text-gray-600">—</span>}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-right text-blue-700 font-medium">
-                                                {!isMissing ? `$${Number(row.card_amount || 0).toFixed(2)}` : <span className="text-gray-300">—</span>}
+                                                {!isMissing ? `${formatMoney(Number(row.card_amount || 0))}` : <span className="text-gray-600">—</span>}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-right text-red-600 font-medium">
-                                                {!isMissing || (row.admin_expenses_amount || 0) > 0 ? `$${((!isMissing ? Number(row.expenses_amount || 0) + Number(row.payouts_amount || 0) : 0) + Number(row.admin_expenses_amount || 0)).toFixed(2)}` : <span className="text-gray-300">—</span>}
+                                                {!isMissing || (row.admin_expenses_amount || 0) > 0 ? formatMoney((!isMissing ? Number(row.expenses_amount || 0) + Number(row.payouts_amount || 0) : 0) + Number(row.admin_expenses_amount || 0)) : <span className="text-gray-600">—</span>}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-right font-black text-emerald-700 underline decoration-emerald-200">
-                                                {!isMissing || (row.admin_expenses_amount || 0) > 0 ? `$${((!isMissing ? Number(row.cash_amount || 0) + Number(row.card_amount || 0) : 0) - ((!isMissing ? Number(row.expenses_amount || 0) + Number(row.payouts_amount || 0) : 0) + Number(row.admin_expenses_amount || 0))).toFixed(2)}` : <span className="text-gray-300 font-normal">—</span>}
+                                                {!isMissing || (row.admin_expenses_amount || 0) > 0 ? formatMoney((!isMissing ? Number(row.cash_amount || 0) + Number(row.card_amount || 0) : 0) - ((!isMissing ? Number(row.expenses_amount || 0) + Number(row.payouts_amount || 0) : 0) + Number(row.admin_expenses_amount || 0))) : <span className="text-gray-600 font-normal">—</span>}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-gray-500">
                                                 {row.submitted_by?.name || <span className="italic text-gray-300">—</span>}
@@ -510,19 +511,19 @@ function MonthlyReportContent() {
                                 <tr>
                                     <td className="px-5 py-4 text-sm font-black text-slate-700 uppercase tracking-wider">Monthly Totals</td>
                                     <td className="px-5 py-4 text-sm text-right font-black text-indigo-800">
-                                        ${data.reduce((s, r) => s + (r.status !== 'Missing' ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)) : 0), 0).toFixed(2)}
+                                        {formatMoney(data.reduce((s, r) => s + (r.status !== 'Missing' ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)) : 0), 0))}
                                     </td>
                                     <td className="px-5 py-4 text-sm text-right font-black text-slate-700">
-                                        ${data.reduce((s, r) => s + (r.status !== 'Missing' ? Number(r.cash_amount || 0) : 0), 0).toFixed(2)}
+                                        {formatMoney(data.reduce((s, r) => s + (r.status !== 'Missing' ? Number(r.cash_amount || 0) : 0), 0))}
                                     </td>
                                     <td className="px-5 py-4 text-sm text-right font-black text-blue-700">
-                                        ${data.reduce((s, r) => s + (r.status !== 'Missing' ? Number(r.card_amount || 0) : 0), 0).toFixed(2)}
+                                        {formatMoney(data.reduce((s, r) => s + (r.status !== 'Missing' ? Number(r.card_amount || 0) : 0), 0))}
                                     </td>
                                     <td className="px-5 py-4 text-sm text-right font-black text-red-700">
-                                        ${data.reduce((s, r) => s + (r.status !== 'Missing' ? (Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0)) : 0) + Number(r.admin_expenses_amount || 0), 0).toFixed(2)}
+                                        {formatMoney(data.reduce((s, r) => s + (r.status !== 'Missing' ? (Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0)) : 0) + Number(r.admin_expenses_amount || 0), 0))}
                                     </td>
                                     <td className="px-5 py-4 text-sm text-right font-black text-emerald-800">
-                                        ${data.reduce((s, r) => s + ((r.status !== 'Missing' ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)) : 0) - ((r.status !== 'Missing' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0))), 0).toFixed(2)}
+                                        {formatMoney(data.reduce((s, r) => s + ((r.status !== 'Missing' ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)) : 0) - ((r.status !== 'Missing' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0))), 0))}
                                     </td>
                                     <td colSpan={3} />
                                 </tr>
@@ -537,7 +538,7 @@ function MonthlyReportContent() {
 
 export default function AdminMonthlyReportPage() {
     return (
-        <Suspense fallback={<div className="p-10 text-center text-gray-400 animate-pulse">Loading...</div>}>
+        <Suspense fallback={<div className="p-10 text-center text-gray-600 animate-pulse">Loading...</div>}>
             <MonthlyReportContent />
         </Suspense>
     )

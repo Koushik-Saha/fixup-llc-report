@@ -2,8 +2,8 @@ import { MetadataRoute } from 'next'
 
 export default function manifest(): MetadataRoute.Manifest {
     return {
-        name: 'FixItUp',
-        short_name: 'FixItUp',
+        name: 'FixUp',
+        short_name: 'FixUp',
         description: 'Multi-Store Device Repair Reporting System',
         start_url: '/',
         display: 'standalone',

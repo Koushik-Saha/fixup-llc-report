@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react"
 import dayjs from "dayjs"
 import { SkeletonRow } from "@/components/Skeleton"
+import { formatMoney } from "@/lib/money"
 
 export default function SalesAnalyticsDashboard() {
     const [loading, setLoading] = useState(true)
@@ -94,11 +95,11 @@ export default function SalesAnalyticsDashboard() {
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         <div className="bg-white rounded-xl shadow p-6 border-l-4 border-blue-500">
                             <p className="text-sm font-medium text-gray-500 uppercase">Total Sales Volume</p>
-                            <p className="text-3xl font-bold text-gray-900 mt-2">${data.metrics.totalGross.toFixed(2)}</p>
+                            <p className="text-3xl font-bold text-gray-900 mt-2">{formatMoney(data.metrics.totalGross)}</p>
                         </div>
                         <div className="bg-white rounded-xl shadow p-6 border-l-4 border-purple-500">
                             <p className="text-sm font-medium text-gray-500 uppercase">Tracked Itemized Revenue</p>
-                            <p className="text-3xl font-bold text-purple-700 mt-2">${data.metrics.totalItemizedRevenue.toFixed(2)}</p>
+                            <p className="text-3xl font-bold text-purple-700 mt-2">{formatMoney(data.metrics.totalItemizedRevenue)}</p>
                             <p className="text-xs text-gray-400 mt-1">
                                 {data.metrics.totalGross > 0 
                                     ? Math.round((data.metrics.totalItemizedRevenue / data.metrics.totalGross) * 100) 
@@ -107,7 +108,7 @@ export default function SalesAnalyticsDashboard() {
                         </div>
                         <div className="bg-white rounded-xl shadow p-6 border-l-4 border-orange-500">
                             <p className="text-sm font-medium text-gray-500 uppercase">Untracked/Bulk Revenue</p>
-                            <p className="text-3xl font-bold text-orange-600 mt-2">${Math.max(0, data.metrics.unitemizedRevenue).toFixed(2)}</p>
+                            <p className="text-3xl font-bold text-orange-600 mt-2">{formatMoney(Math.max(0, data.metrics.unitemizedRevenue))}</p>
                             <p className="text-xs text-gray-400 mt-1">Not explicitly assigned to a category.</p>
                         </div>
                     </div>
@@ -133,7 +134,7 @@ export default function SalesAnalyticsDashboard() {
                                         <tr key={cat.category} className="hover:bg-gray-50">
                                             <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 border-l-4 border-l-transparent hover:border-l-blue-500">{cat.category}</td>
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">{cat.quantity}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900 text-right">${cat.revenue.toFixed(2)}</td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900 text-right">{formatMoney(cat.revenue)}</td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -163,7 +164,7 @@ export default function SalesAnalyticsDashboard() {
                                                 <span className="ml-2 bg-gray-100 text-gray-600 text-[10px] px-1.5 py-0.5 rounded uppercase tracking-wide">{item.category}</span>
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">{item.quantity}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-green-700 text-right">${item.revenue.toFixed(2)}</td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-green-700 text-right">{formatMoney(item.revenue)}</td>
                                         </tr>
                                     ))}
                                 </tbody>

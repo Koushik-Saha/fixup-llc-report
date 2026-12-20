@@ -7,6 +7,7 @@ import toast from "react-hot-toast"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -153,13 +154,13 @@ export default function CategoryReportsListPage({ params }: { params: Promise<{ 
                                         {r.submitted_by?.name || 'Unknown'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-gray-700 text-right">
-                                        ${Number(r.cash_amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        {formatMoney(Number(r.cash_amount))}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-gray-700 text-right">
-                                        ${Number(r.card_amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        {formatMoney(Number(r.card_amount))}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap font-bold text-gray-900 text-right">
-                                        ${Number(r.total_amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        {formatMoney(Number(r.total_amount))}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-center">
                                         <span className={`px-2 py-1 inline-flex text-xs leading-5 font-bold rounded-full ${r.status === 'Verified' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>

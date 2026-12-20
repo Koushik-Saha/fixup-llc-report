@@ -14,13 +14,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FixItUp - Multi-Store Daily Reporting",
+  title: "FixUp - Multi-Store Daily Reporting",
   description: "A comprehensive daily reporting system for multiple repair stores.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "FixItUp",
+    title: "FixUp",
   },
 };
 

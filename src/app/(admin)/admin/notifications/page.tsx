@@ -4,6 +4,7 @@ import Link from "next/link"
 import dayjs from "dayjs"
 import relativeTime from "dayjs/plugin/relativeTime"
 import toast from "react-hot-toast"
+import { BetaBadge, BetaNotice } from "@/components/ui-helpers"
 
 dayjs.extend(relativeTime)
 
@@ -89,7 +90,7 @@ export default function NotificationsPage() {
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900">Notifications</h1>
+                    <h1 className="text-2xl font-bold text-gray-900">Notifications<BetaBadge /></h1>
                     <p className="text-sm text-gray-500 mt-0.5">
                         {unreadCount > 0 ? <span className="text-red-600 font-semibold">{unreadCount} unread</span> : 'All caught up!'}
                     </p>
@@ -107,6 +108,11 @@ export default function NotificationsPage() {
                     )}
                 </div>
             </div>
+
+            <BetaNotice>
+                Alerts are generated on demand — there is no automatic delivery (email/push) yet, so an empty or old list
+                does not mean nothing needs attention. Use &quot;Check Now&quot; to scan, and check Today&apos;s Reports for the live picture.
+            </BetaNotice>
 
             {/* Filter tabs */}
             <div className="flex gap-1 bg-gray-100 p-1 rounded-lg w-fit">
@@ -129,7 +135,7 @@ export default function NotificationsPage() {
                     <p className="text-lg font-semibold text-gray-700">
                         {filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
                     </p>
-                    <p className="text-sm text-gray-400 mt-1">Click "Check Now" to scan for missing reports and alerts</p>
+                    <p className="text-sm text-gray-600 mt-1">No alerts have been generated yet. Click "Check Now" to scan for missing reports and alerts — nothing is sent automatically in this Beta.</p>
                 </div>
             ) : (
                 <div className="space-y-2">
@@ -145,9 +151,9 @@ export default function NotificationsPage() {
                                             <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${cfg.badge} mr-2`}>
                                                 {typeLabel(n.type)}
                                             </span>
-                                            {!n.is_read && <span className="inline-block w-2 h-2 bg-blue-500 rounded-full align-middle" />}
+                                            {!n.is_read && <span className="text-xs font-bold text-blue-700">● Unread</span>}
                                         </div>
-                                        <span className="text-xs text-gray-400 flex-shrink-0">{dayjs(n.createdAt).fromNow()}</span>
+                                        <span className="text-xs text-gray-600 flex-shrink-0">{dayjs(n.createdAt).fromNow()}</span>
                                     </div>
                                     <p className="mt-1 text-sm font-semibold text-gray-900">{n.title}</p>
                                     <p className="text-sm text-gray-600 mt-0.5">{n.message}</p>
@@ -172,12 +178,12 @@ export default function NotificationsPage() {
                                         )}
                                         {!n.is_read && (
                                             <button onClick={() => markRead(n.id)}
-                                                className="text-xs text-gray-400 hover:text-gray-600 font-medium">
+                                                className="text-xs text-gray-600 hover:text-gray-800 font-medium">
                                                 Mark read
                                             </button>
                                         )}
                                         <button onClick={() => deleteNotification(n.id)}
-                                            className="text-xs text-red-400 hover:text-red-600 font-medium">
+                                            className="text-xs text-red-600 hover:text-red-800 font-medium">
                                             Delete
                                         </button>
                                     </div>

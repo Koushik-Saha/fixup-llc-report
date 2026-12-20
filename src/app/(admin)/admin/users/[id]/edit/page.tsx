@@ -25,7 +25,7 @@ export default function EditUserPage({ params }: { params: Promise<{ id: string 
             })
             .then(data => {
                 // Cast base_salary to handle Prisma Decimal format (often returned as string)
-                setFormData({ ...data, password: "", phone: data.phone || "", pay_type: data.pay_type || "MONTHLY", base_salary: Number(data.base_salary || 0), tax_classification: data.tax_classification || "W-2", tax_id: data.tax_id || "" })
+                setFormData({ ...data, password: "", phone: data.phone || "", pay_type: data.pay_type || "MONTHLY", base_salary: Number(Number(data.base_salary || 0).toFixed(2)), tax_classification: data.tax_classification || "W-2", tax_id: data.tax_id || "" })
                 setLoading(false)
             })
             .catch(err => {

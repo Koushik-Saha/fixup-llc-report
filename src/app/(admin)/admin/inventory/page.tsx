@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from "react"
 import toast from "react-hot-toast"
 import { Pagination } from "@/components/Pagination"
+import { formatMoney } from "@/lib/money"
 
 // Icons
 const ArchiveIcon = ({ className }: { className?: string }) => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className={`w-6 h-6 ${className || ''}`}><path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0l-3-3m3 3l3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" /></svg>
@@ -229,7 +230,7 @@ export default function AdminInventoryPage() {
 
     const startEdit = (item: any) => {
         setEditingId(item.id)
-        setEditForm({ name: item.name, sku: item.sku || '', category: item.category, quantity: item.quantity, unit_cost: item.unit_cost, reorder_level: item.reorder_level })
+        setEditForm({ name: item.name, sku: item.sku || '', category: item.category, quantity: item.quantity, unit_cost: Number(item.unit_cost || 0).toFixed(2), reorder_level: item.reorder_level })
     }
     const cancelEdit = () => { setEditingId(null); setEditForm({}) }
     const saveEdit = async (id: string) => {
@@ -364,7 +365,7 @@ export default function AdminInventoryPage() {
             {/* Main Table */}
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                 <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm whitespace-nowrap">
+                    <table className="table-sticky-edges min-w-[950px] w-full text-left text-sm whitespace-nowrap">
                         <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-xs font-bold">
                             <tr>
                                 <th className="p-4 pl-6">Item Name & SKU</th>
@@ -430,18 +431,18 @@ export default function AdminInventoryPage() {
                                                     <span className="absolute left-3 top-2 text-slate-400">$</span>
                                                     <input type="number" step="0.01" value={editForm.unit_cost} onChange={e => setEditForm({ ...editForm, unit_cost: e.target.value })} className="w-24 pl-7 pr-3 border border-slate-300 rounded-lg p-2 text-sm" />
                                                 </div>
-                                            ) : `$${Number(item.unit_cost).toFixed(2)}`}
+                                            ) : `${formatMoney(Number(item.unit_cost))}`}
                                         </td>
                                         <td className="p-4 pr-6 text-right">
                                             {isEditing ? (
                                                 <div className="flex items-center justify-end gap-2">
-                                                    <button onClick={() => saveEdit(item.id)} className="text-emerald-600 hover:text-emerald-700 p-2.5 bg-emerald-50 rounded-xl"><CheckIcon className="w-5 h-5 text-emerald-600" /></button>
+                                                    <button onClick={() => saveEdit(item.id)} aria-label={`Save changes to ${item.name}`} className="text-emerald-600 hover:text-emerald-700 p-2.5 bg-emerald-50 rounded-xl"><CheckIcon className="w-5 h-5 text-emerald-600" /></button>
                                                     <button onClick={cancelEdit} className="text-slate-500 hover:text-slate-700 p-2.5 bg-slate-100 rounded-xl text-xs font-bold px-4">Cancel</button>
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center justify-end gap-2">
-                                                    <button onClick={() => startEdit(item)} className="text-blue-600 hover:text-blue-800 p-2.5 rounded-xl hover:bg-blue-50 transition-colors"><EditIcon className="w-4 h-4" /></button>
-                                                    <button onClick={() => deleteItem(item.id)} className="text-rose-500 hover:text-rose-700 p-2.5 rounded-xl hover:bg-rose-50 transition-colors"><TrashIcon className="w-4 h-4" /></button>
+                                                    <button onClick={() => startEdit(item)} aria-label={`Edit ${item.name}`} className="text-blue-600 hover:text-blue-800 p-2.5 rounded-xl hover:bg-blue-50 transition-colors"><EditIcon className="w-4 h-4" /></button>
+                                                    <button onClick={() => deleteItem(item.id)} aria-label={`Delete ${item.name}`} className="text-rose-500 hover:text-rose-700 p-2.5 rounded-xl hover:bg-rose-50 transition-colors"><TrashIcon className="w-4 h-4" /></button>
                                                 </div>
                                             )}
                                         </td>
@@ -535,7 +536,7 @@ export default function AdminInventoryPage() {
                     <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden">
                         <div className="bg-slate-50 border-b border-slate-100 p-5 px-6 flex justify-between items-center">
                             <h2 className="text-xl font-bold tracking-tight text-slate-900">Add New Inventory</h2>
-                            <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600 p-1.5 hover:bg-slate-200 rounded-full transition-colors">
+                            <button onClick={() => setShowAddModal(false)} aria-label="Close add inventory dialog" className="text-slate-600 hover:text-slate-800 p-1.5 hover:bg-slate-200 rounded-full transition-colors">
                                 <PlusIcon className="w-5 h-5 rotate-45" />
                             </button>
                         </div>

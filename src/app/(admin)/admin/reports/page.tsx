@@ -8,6 +8,7 @@ import toast from "react-hot-toast"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -193,7 +194,7 @@ function AdminReportsContent() {
             })
             const data = await res.json()
             if (!res.ok) throw new Error(data.error || 'Failed to bulk verify')
-            toast.success(`Successfully verified ${data.count} reports!`)
+            toast.success(`Successfully verified ${data.count} report${data.count === 1 ? '' : 's'}!`)
             setSelectedReports([])
             fetchReports()
         } catch (err: any) {
@@ -284,7 +285,7 @@ function AdminReportsContent() {
                 />
 
                 {/* Filter Row */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-8 gap-3 items-end">
                     {/* Multi-Store Selection */}
                     <div className="relative lg:col-span-1" ref={storeDropdownRef}>
                         <label className="block text-xs font-medium text-gray-600 mb-1">Store(s)</label>
@@ -323,7 +324,7 @@ function AdminReportsContent() {
                     </div>
 
                     {/* User */}
-                    <div>
+                    <div className="lg:col-span-2">
                         <label className="block text-xs font-medium text-gray-600 mb-1">Filter by User</label>
                         <select className="w-full px-3 py-2 border border-gray-300 rounded text-sm focus:ring-blue-500 focus:border-blue-500" value={userId} onChange={e => handleUserId(e.target.value)}>
                             <option value="">All Users</option>
@@ -334,7 +335,7 @@ function AdminReportsContent() {
                     {/* Month shortcut */}
                     <div>
                         <label className="block text-xs font-medium text-gray-600 mb-1">
-                            Month <span className="text-gray-400">(auto-fills dates)</span>
+                            Month <span className="text-gray-600">(auto-fills dates)</span>
                         </label>
                         <input
                             type="month"
@@ -384,7 +385,7 @@ function AdminReportsContent() {
                         {storeIds.map(sid => (
                             <span key={sid} className="bg-purple-100 text-purple-700 text-xs font-medium px-2 py-1 rounded-full flex items-center gap-1">
                                 {stores.find(s => s.id === sid)?.name || sid}
-                                <button onClick={() => handleStoreId(sid, false)} className="hover:text-purple-900 font-bold">×</button>
+                                <button onClick={() => handleStoreId(sid, false)} aria-label={`Remove store filter ${stores.find(s => s.id === sid)?.name || sid}`} className="hover:text-purple-900 font-bold">×</button>
                             </span>
                         ))}
                         {userId && <span className="bg-orange-100 text-orange-700 text-xs font-medium px-2 py-1 rounded-full">User: {users.find(u => u.id === userId)?.name || userId}</span>}
@@ -399,14 +400,14 @@ function AdminReportsContent() {
             ) : (
                 <div className="bg-white shadow rounded-lg overflow-hidden">
                     <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y border-gray-200">
+                        <table className="table-sticky-edges min-w-[1280px] w-full divide-y border-gray-200">
                         <thead className="bg-gray-50">
                             <tr>
                                 <th className="px-6 py-3 text-left w-12">
                                     <input
                                         type="checkbox"
                                         className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500 cursor-pointer"
-                                        checked={reports.filter(r => r.status === 'Submitted').length > 0 && selectedReports.length === reports.filter(r => r.status === 'Submitted').length}
+                                        aria-label="Select all submitted reports on this page" checked={reports.filter(r => r.status === 'Submitted').length > 0 && selectedReports.length === reports.filter(r => r.status === 'Submitted').length}
                                         onChange={handleSelectAll}
                                         disabled={reports.filter(r => r.status === 'Submitted').length === 0}
                                     />
@@ -470,19 +471,19 @@ function AdminReportsContent() {
                                         {report.status !== 'Missing' ? `${calculateDuration(report.time_in, report.time_out).toFixed(2)}h` : '-'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-right font-black text-indigo-700">
-                                        {report.status !== 'Missing' ? `$${(Number(report.cash_amount || 0) + Number(report.card_amount || 0)).toFixed(2)}` : '-'}
+                                        {report.status !== 'Missing' ? `${formatMoney((Number(report.cash_amount || 0) + Number(report.card_amount || 0)))}` : '-'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-right text-slate-600">
-                                        {report.status !== 'Missing' ? `$${Number(report.cash_amount).toFixed(2)}` : '-'}
+                                        {report.status !== 'Missing' ? `${formatMoney(Number(report.cash_amount))}` : '-'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-right text-blue-700">
-                                        {report.status !== 'Missing' ? `$${Number(report.card_amount).toFixed(2)}` : '-'}
+                                        {report.status !== 'Missing' ? `${formatMoney(Number(report.card_amount))}` : '-'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-right text-red-600">
-                                        {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? `$${((report.status !== 'Missing' ? Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) : 0) + Number(report.admin_expenses_amount || 0)).toFixed(2)}` : '-'}
+                                        {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? formatMoney((report.status !== 'Missing' ? Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) : 0) + Number(report.admin_expenses_amount || 0)) : '-'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-right font-black text-emerald-700 underline decoration-emerald-200">
-                                        {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? `$${((report.status !== 'Missing' ? Number(report.cash_amount || 0) + Number(report.card_amount || 0) : 0) - ((report.status !== 'Missing' ? Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) : 0) + Number(report.admin_expenses_amount || 0))).toFixed(2)}` : '-'}
+                                        {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? formatMoney((report.status !== 'Missing' ? Number(report.cash_amount || 0) + Number(report.card_amount || 0) : 0) - ((report.status !== 'Missing' ? Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) : 0) + Number(report.admin_expenses_amount || 0))) : '-'}
                                     </td>
                                     <td className="px-6 py-4 text-sm text-gray-600 max-w-[160px]">
                                         {report.notes ? (
@@ -537,19 +538,19 @@ function AdminReportsContent() {
                                             {totalHours.toFixed(2)}h
                                         </td>
                                         <td className="px-6 py-3 text-right font-black text-indigo-800 text-sm whitespace-nowrap">
-                                            ${tRevenue.toFixed(2)}
+                                            {formatMoney(tRevenue)}
                                         </td>
                                         <td className="px-6 py-3 text-right font-black text-slate-700 text-sm whitespace-nowrap">
-                                            ${tCash.toFixed(2)}
+                                            {formatMoney(tCash)}
                                         </td>
                                         <td className="px-6 py-3 text-right font-black text-blue-700 text-sm whitespace-nowrap">
-                                            ${tCard.toFixed(2)}
+                                            {formatMoney(tCard)}
                                         </td>
                                         <td className="px-6 py-3 text-right font-black text-red-700 text-sm whitespace-nowrap">
-                                            ${totalExp.toFixed(2)}
+                                            {formatMoney(totalExp)}
                                         </td>
                                         <td className="px-6 py-3 text-right font-black text-emerald-800 text-sm whitespace-nowrap">
-                                            ${tBalance.toFixed(2)}
+                                            {formatMoney(tBalance)}
                                         </td>
                                         <td colSpan={3} />
                                     </tr>

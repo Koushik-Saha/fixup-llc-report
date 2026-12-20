@@ -18,3 +18,48 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
 }
+
+/* Wide data tables: scroll horizontally with the first/last column pinned,
+   so row identity and row actions stay visible instead of clipping off-screen. */
+.table-sticky-edges th:first-child:not([colspan]),
+.table-sticky-edges td:first-child:not([colspan]) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #fff;
+  box-shadow: 1px 0 0 rgb(229 231 235);
+}
+.table-sticky-edges th:last-child:not([colspan]),
+.table-sticky-edges td:last-child:not([colspan]) {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: #fff;
+  box-shadow: -1px 0 0 rgb(229 231 235);
+}
+.table-sticky-edges thead th:first-child:not([colspan]),
+.table-sticky-edges thead th:last-child:not([colspan]) {
+  z-index: 2;
+  background: #f9fafb;
+}
+.table-sticky-edges tfoot td:first-child:not([colspan]),
+.table-sticky-edges tfoot td:last-child:not([colspan]) {
+  background: #f3f4f6;
+}
+.table-sticky-edges tbody tr:hover td:first-child:not([colspan]),
+.table-sticky-edges tbody tr:hover td:last-child:not([colspan]) {
+  background: #f9fafb;
+}
+/* First-column-only variant (e.g. Schedule, where pinning Sunday would mislead). */
+.table-sticky-first th:first-child:not([colspan]),
+.table-sticky-first td:first-child:not([colspan]) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #fff;
+  box-shadow: 1px 0 0 rgb(229 231 235);
+}
+.table-sticky-first thead th:first-child:not([colspan]) {
+  z-index: 2;
+  background: #f9fafb;
+}

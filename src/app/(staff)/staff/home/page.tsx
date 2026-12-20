@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -198,7 +199,7 @@ export default function StaffHomePage() {
                                 Submitted
                             </p>
                             <p className="text-sm text-green-600 mt-0.5">
-                                Total: <strong>${Number(todayReport?.total_amount || 0).toFixed(2)}</strong>
+                                Total: <strong>{formatMoney(Number(todayReport?.total_amount || 0))}</strong>
                                 {' '}· Status: <span className="capitalize">{todayReport?.status}</span>
                             </p>
                         </>
@@ -240,27 +241,27 @@ export default function StaffHomePage() {
                         <>
                             <StatCard
                                 label="Total Revenue"
-                                value={`$${data.month.totalRevenue.toFixed(2)}`}
+                                value={`${formatMoney(data.month.totalRevenue)}`}
                                 color="border-indigo-500"
                             />
                             <StatCard
                                 label="Cash"
-                                value={`$${data.month.totalCash.toFixed(2)}`}
+                                value={`${formatMoney(data.month.totalCash)}`}
                                 color="border-orange-400"
                             />
                             <StatCard
                                 label="Card"
-                                value={`$${data.month.totalCard.toFixed(2)}`}
+                                value={`${formatMoney(data.month.totalCard)}`}
                                 color="border-blue-500"
                             />
                             <StatCard
                                 label="Expenses"
-                                value={`$${data.month.totalExpenses.toFixed(2)}`}
+                                value={`${formatMoney(data.month.totalExpenses)}`}
                                 color="border-red-500"
                             />
                             <StatCard
                                 label="Balance"
-                                value={`$${data.month.balance.toFixed(2)}`}
+                                value={`${formatMoney(data.month.balance)}`}
                                 color="border-emerald-500"
                             />
                             <StatCard
@@ -282,7 +283,7 @@ export default function StaffHomePage() {
                             />
                             <StatCard
                                 label="Pay Received"
-                                value={`$${data.month.totalPaid.toFixed(2)}`}
+                                value={`${formatMoney(data.month.totalPaid)}`}
                                 sub="this month"
                                 color="border-teal-400"
                             />
@@ -309,11 +310,11 @@ export default function StaffHomePage() {
                                             {dayjs.utc(r.report_date).format('ddd, M/D/YYYY')}
                                         </p>
                                         <p className="text-xs text-gray-400">
-                                            Cash ${Number(r.cash_amount).toFixed(2)} · Card ${Number(r.card_amount).toFixed(2)}
+                                            Cash {formatMoney(Number(r.cash_amount))} · Card {formatMoney(Number(r.card_amount))}
                                         </p>
                                     </div>
                                     <div className="flex items-center gap-3">
-                                        <p className="text-sm font-bold text-gray-900">${Number(r.total_amount).toFixed(2)}</p>
+                                        <p className="text-sm font-bold text-gray-900">{formatMoney(Number(r.total_amount))}</p>
                                         <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
                                             r.status === 'Verified' ? 'bg-green-100 text-green-700' :
                                             r.status === 'CorrectionRequested' ? 'bg-yellow-100 text-yellow-700' :

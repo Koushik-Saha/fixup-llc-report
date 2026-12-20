@@ -6,6 +6,7 @@ import toast from "react-hot-toast"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -69,19 +70,19 @@ export default function CategoryReportDetail({ params }: { params: Promise<{ rep
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
                         <div className="bg-emerald-50 p-4 rounded-lg border border-emerald-100">
                             <p className="text-xs font-medium text-emerald-800 uppercase tracking-wide">Cash Received</p>
-                            <p className="text-xl font-extrabold text-emerald-600 mt-1">${Number(report.cash_amount).toFixed(2)}</p>
+                            <p className="text-xl font-extrabold text-emerald-600 mt-1">{formatMoney(Number(report.cash_amount))}</p>
                         </div>
                         <div className="bg-blue-50 p-4 rounded-lg border border-blue-100">
                             <p className="text-xs font-medium text-blue-800 uppercase tracking-wide">Card Total</p>
-                            <p className="text-xl font-extrabold text-blue-600 mt-1">${Number(report.card_amount).toFixed(2)}</p>
+                            <p className="text-xl font-extrabold text-blue-600 mt-1">{formatMoney(Number(report.card_amount))}</p>
                         </div>
                         <div className="bg-amber-50 p-4 rounded-lg border border-amber-100">
                             <p className="text-xs font-medium text-amber-800 uppercase tracking-wide">Expenses</p>
-                            <p className="text-xl font-extrabold text-amber-600 mt-1">${Number(report.expenses_amount).toFixed(2)}</p>
+                            <p className="text-xl font-extrabold text-amber-600 mt-1">{formatMoney(Number(report.expenses_amount))}</p>
                         </div>
                         <div className="bg-purple-50 p-4 rounded-lg border border-purple-100">
                             <p className="text-xs font-medium text-purple-800 uppercase tracking-wide">Gross Total</p>
-                            <p className="text-2xl font-black text-purple-700 mt-1">${Number(report.total_amount).toFixed(2)}</p>
+                            <p className="text-2xl font-black text-purple-700 mt-1">{formatMoney(Number(report.total_amount))}</p>
                         </div>
                     </div>
 

@@ -5,55 +5,67 @@ import prisma from "@/lib/prisma"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { toCents, fromCents, sumCents } from "@/lib/money"
+import { activeStoreWhere, grossRevenueCents, summarizeReports, METRIC_DEFINITIONS } from "@/lib/metrics"
+import {
+    DEFAULT_TIMEZONE, storeTimezone, todayStr, dateOnlyUtc, addDaysStr,
+    isStoreOpenOn, isReportDue, missingStatusForToday,
+} from "@/lib/time"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = "America/Los_Angeles"
-
+// Metric definitions (lib/metrics): active store = status Active + company;
+// gross revenue = cash + card; net cash = gross cash − report expenses −
+// payouts − approved cash admin expenses. All sums in integer cents.
+// Company-level windows (week/month/trend) use DEFAULT_TIMEZONE calendar
+// dates; each store's "today"/Missing status uses the store's own timezone
+// and cutoff+grace (lib/time).
 export async function GET() {
     const session = await getServerSession(authOptions)
     if (!session?.user || (session.user.role !== 'Admin' && session.user.role !== 'Manager')) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const companyId = session.user.companyId
+    const now = new Date()
 
-    const now = dayjs().tz(TIMEZONE)
-    const todayStr = now.format('YYYY-MM-DD')
-    const todayObj = new Date(`${todayStr}T00:00:00.000Z`)
+    const nowDefault = dayjs(now).tz(DEFAULT_TIMEZONE)
+    const todayStrDefault = nowDefault.format('YYYY-MM-DD')
+    const todayObj = dateOnlyUtc(todayStrDefault)
 
-    // This week: Mon → today
-    const weekStart = now.startOf('week').add(1, 'day')
-    const weekStartObj = new Date(`${weekStart.format('YYYY-MM-DD')}T00:00:00.000Z`)
+    // This week: Mon → today (default-timezone calendar dates, date-only UTC)
+    const weekStartObj = dateOnlyUtc(nowDefault.startOf('week').add(1, 'day').format('YYYY-MM-DD'))
+    const monthStartObj = dateOnlyUtc(nowDefault.startOf('month').format('YYYY-MM-DD'))
+    const last30Start = nowDefault.subtract(29, 'day').startOf('day')
+    const last30StartObj = dateOnlyUtc(last30Start.format('YYYY-MM-DD'))
 
-    // This month
-    const monthStart = now.startOf('month')
-    const monthStartObj = new Date(`${monthStart.format('YYYY-MM-DD')}T00:00:00.000Z`)
-
-    // Last 30 days for trend
-    const last30Start = now.subtract(29, 'day').startOf('day')
-    const last30StartObj = new Date(`${last30Start.format('YYYY-MM-DD')}T00:00:00.000Z`)
-
-    // ── Active stores & users ──────────────────────────────────────────────────
-    const [activeStores, totalUsers, totalStores] = await Promise.all([
+    // ── Active stores & users (one definition: Active + company) ─────────────
+    const [activeStores, totalUsers] = await Promise.all([
         prisma.store.findMany({
-            where: { company_id: session.user.companyId, status: 'Active' },
-            select: { id: true, name: true, city: true, operating_hours: true }
+            where: activeStoreWhere(companyId),
+            select: {
+                id: true, name: true, city: true, operating_hours: true,
+                timezone: true, report_cutoff_time: true, report_grace_minutes: true,
+            }
         }),
-        prisma.user.count({ where: { company_id: session.user.companyId, status: 'Active' } }),
-        prisma.store.count({ where: { company_id: session.user.companyId, status: 'Active' } })
+        prisma.user.count({ where: { company_id: companyId, status: 'Active' } }),
     ])
-
+    const totalStores = activeStores.length
     const allStoreIds = activeStores.map(s => s.id)
 
-    // ── Admin expenses (StoreExpense table) ──────────────────────────────────
+    // Each store's own "today" (its timezone may be a day ahead/behind).
+    const storeToday = new Map(activeStores.map(s => [s.id, todayStr(s, now)]))
+    const distinctTodayDates = [...new Set(storeToday.values())]
+
+    // ── Admin expenses (StoreExpense, approved, active stores only) ──────────
     const [todayAdminExpenses, monthAdminExpenses] = await Promise.all([
         prisma.storeExpense.findMany({
             where: {
-                expense_date: todayObj,
+                expense_date: { in: distinctTodayDates.map(d => dateOnlyUtc(d)) },
                 store_id: { in: allStoreIds },
                 approval_status: 'Approved'
             },
-            select: { amount: true, payment_method: true }
+            select: { store_id: true, expense_date: true, amount: true, payment_method: true }
         }),
         prisma.storeExpense.findMany({
             where: {
@@ -64,71 +76,75 @@ export async function GET() {
             select: { amount: true, payment_method: true }
         })
     ])
+    // Today's admin cash expenses count only on the owning store's today.
+    const todayAdminCashExpCents = sumCents(todayAdminExpenses
+        .filter(e => e.payment_method === 'Cash'
+            && e.expense_date.toISOString().slice(0, 10) === storeToday.get(e.store_id))
+        .map(e => e.amount))
+    const monthAdminCashExpCents = sumCents(monthAdminExpenses.filter(e => e.payment_method === 'Cash').map(e => e.amount))
+    const monthTotalAdminExpCents = sumCents(monthAdminExpenses.map(e => e.amount))
 
-    const todayAdminCashExp = todayAdminExpenses.filter(e => e.payment_method === 'Cash').reduce((a, e) => a + Number(e.amount), 0)
-    const monthAdminCashExp = monthAdminExpenses.filter(e => e.payment_method === 'Cash').reduce((a, e) => a + Number(e.amount), 0)
-    const monthTotalAdminExp = monthAdminExpenses.reduce((a, e) => a + Number(e.amount), 0)
-
-    // ── Today's reports ────────────────────────────────────────────────────────
-    const todaysReports = await prisma.dailyReport.findMany({
-        where: { report_date: todayObj, store_id: { in: allStoreIds }, deleted_at: null },
+    // ── Today's reports (per store-local today) ──────────────────────────────
+    const candidateReports = await prisma.dailyReport.findMany({
+        where: {
+            report_date: { in: distinctTodayDates.map(d => dateOnlyUtc(d)) },
+            store_id: { in: allStoreIds },
+            deleted_at: null
+        },
         select: {
-            id: true,
-            store_id: true,
-            cash_amount: true,
-            card_amount: true,
-            expenses_amount: true,
-            payouts_amount: true,
-            total_amount: true,
-            status: true,
+            id: true, store_id: true, report_date: true,
+            cash_amount: true, card_amount: true,
+            expenses_amount: true, payouts_amount: true,
+            total_amount: true, status: true,
             submitted_by: { select: { name: true } }
         }
     })
-    
-    // Today's Net Cash = Today's Report Cash - Report Expenses - Report Payouts - Today's Admin Cash Expenses
-    const todayStaffExp = todaysReports.reduce((a, r) => a + Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0), 0)
-    const todayGrossCash = todaysReports.reduce((a, r) => a + Number(r.cash_amount), 0)
-    const todayCash = todayGrossCash - todayStaffExp - todayAdminCashExp
-    const todayCard = todaysReports.reduce((a, r) => a + Number(r.card_amount), 0)
-    const todayTotal = todayCash + todayCard
-    const reportedStoreIds = new Set(todaysReports.map(r => r.store_id))
-    const todayDayName = todayObj.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
-    const missingToday = activeStores.filter(store => {
-        if (reportedStoreIds.has(store.id)) return false;
-        const ops: any = typeof store.operating_hours === 'string' && store.operating_hours ? JSON.parse(store.operating_hours) : store.operating_hours;
-        if (!ops || !ops[todayDayName]) return true;
-        return ops[todayDayName].isOpen;
-    }).length
-    
-    // Build per-store today status list
+    const todaysReports = candidateReports.filter(
+        r => r.report_date.toISOString().slice(0, 10) === storeToday.get(r.store_id))
     const reportByStoreId = new Map(todaysReports.map(r => [r.store_id, r]))
-    const todayStatus = activeStores.map(store => {
-        const report = reportByStoreId.get(store.id)
-        if (report) {
-            return {
-                store_id: store.id,
-                store_name: store.name,
-                store_city: store.city,
-                submitted: true,
-                report_id: report.id,
-                submitted_by: report.submitted_by?.name || 'Unknown',
-                total_amount: Number(report.total_amount),
-                status: report.status
-            }
-        }
-        
-        const ops: any = typeof store.operating_hours === 'string' && store.operating_hours ? JSON.parse(store.operating_hours) : store.operating_hours;
-        const isOpen = !ops || !ops[todayDayName] || ops[todayDayName].isOpen;
 
-        return {
+    const todaySummary = summarizeReports(todaysReports, todayAdminCashExpCents)
+    const todayCash = todaySummary.netCash // net cash (labelled alias below)
+    const todayCard = todaySummary.grossCard
+    const todayTotal = todaySummary.netTotal // net cash + card
+
+    // Missing only once due (cutoff+grace in store tz, open days only);
+    // before cutoff the store is Pending, not an alarm.
+    let missingToday = 0
+    let pendingToday = 0
+    const todayStatus = activeStores.map(store => {
+        const base = {
             store_id: store.id,
             store_name: store.name,
             store_city: store.city,
+            timezone: storeTimezone(store),
+            report_cutoff_time: store.report_cutoff_time,
+            report_grace_minutes: store.report_grace_minutes,
+        }
+        const report = reportByStoreId.get(store.id)
+        if (report) {
+            return {
+                ...base,
+                submitted: true,
+                report_id: report.id,
+                submitted_by: report.submitted_by?.name || 'Unknown',
+                // Gross revenue (cash+card), not the stored total_amount.
+                total_amount: fromCents(grossRevenueCents(report)),
+                gross_revenue: fromCents(grossRevenueCents(report)),
+                status: report.status
+            }
+        }
+        const status = missingStatusForToday(store, now) // 'Closed' | 'Pending' | 'Missing'
+        if (status === 'Missing') missingToday++
+        if (status === 'Pending') pendingToday++
+        return {
+            ...base,
             submitted: false,
             report_id: null,
             submitted_by: null,
             total_amount: null,
-            status: isOpen ? 'Missing' : 'Closed'
+            gross_revenue: null,
+            status
         }
     }).sort((a, b) => {
         if (!a.submitted && b.submitted) return -1
@@ -136,28 +152,26 @@ export async function GET() {
         return a.store_name.localeCompare(b.store_name)
     })
 
-    // ── This week revenue ──────────────────────────────────────────────────────
-    const weekReports = await prisma.dailyReport.findMany({
-        where: { report_date: { gte: weekStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
-        select: { cash_amount: true, card_amount: true }
-    })
-    const weekRevenue = weekReports.reduce((a, r) => a + (Number(r.cash_amount || 0) + Number(r.card_amount || 0)), 0)
+    // ── This week / month gross revenue ──────────────────────────────────────
+    const [weekReports, monthReportsData] = await Promise.all([
+        prisma.dailyReport.findMany({
+            where: { report_date: { gte: weekStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
+            select: { cash_amount: true, card_amount: true, expenses_amount: true, payouts_amount: true }
+        }),
+        prisma.dailyReport.findMany({
+            where: { report_date: { gte: monthStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
+            select: { cash_amount: true, card_amount: true, expenses_amount: true, payouts_amount: true }
+        }),
+    ])
+    const weekRevenue = summarizeReports(weekReports).grossRevenue
+    const monthSummary = summarizeReports(monthReportsData, monthAdminCashExpCents)
+    const monthRevenue = monthSummary.grossRevenue
+    const monthCash = monthSummary.netCash
+    const monthCard = monthSummary.grossCard
+    const monthExpenses = fromCents(
+        toCents(monthSummary.staffExpenses) + toCents(monthSummary.payouts) + monthTotalAdminExpCents)
 
-    // ── This month revenue ─────────────────────────────────────────────────────
-    const monthReportsData = await prisma.dailyReport.findMany({
-        where: { report_date: { gte: monthStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
-        select: { total_amount: true, cash_amount: true, card_amount: true, expenses_amount: true, payouts_amount: true }
-    })
-    
-    const monthRevenue = monthReportsData.reduce((a, r) => a + (Number(r.cash_amount || 0) + Number(r.card_amount || 0)), 0)
-    const monthGrossCash = monthReportsData.reduce((a, r) => a + Number(r.cash_amount || 0), 0)
-    const monthStaffExp = monthReportsData.reduce((a, r) => a + Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0), 0)
-    // Month Net Cash = Gross Cash - Staff Expenses/Payouts - Cash-based Admin Expenses
-    const monthCash = monthGrossCash - monthStaffExp - monthAdminCashExp
-    const monthCard = monthReportsData.reduce((a, r) => a + Number(r.card_amount || 0), 0)
-    const monthExpenses = monthStaffExp + monthTotalAdminExp
-
-    // ── Unverified report count ────────────────────────────────────────────────
+    // ── Unverified report count ──────────────────────────────────────────────
     const unverifiedCount = await prisma.dailyReport.count({
         where: { status: 'Submitted', store_id: { in: allStoreIds }, deleted_at: null }
     })
@@ -170,77 +184,76 @@ export async function GET() {
         },
         select: { report_date: true, cash_amount: true, card_amount: true }
     })
-
-    // Build day-by-day map
-    const dailyMap: Record<string, number> = {}
-    for (let i = 0; i <= 29; i++) {
-        const d = last30Start.add(i, 'day').format('YYYY-MM-DD')
-        dailyMap[d] = 0
-    }
+    const dailyCents: Record<string, number> = {}
+    for (let i = 0; i <= 29; i++) dailyCents[last30Start.add(i, 'day').format('YYYY-MM-DD')] = 0
     last30Reports.forEach(r => {
-        const key = dayjs.utc(r.report_date).format('YYYY-MM-DD')
-        dailyMap[key] = (dailyMap[key] || 0) + (Number(r.cash_amount || 0) + Number(r.card_amount || 0))
+        const key = r.report_date.toISOString().slice(0, 10)
+        dailyCents[key] = (dailyCents[key] || 0) + grossRevenueCents(r)
     })
-    const revenueTrend = Object.entries(dailyMap).map(([date, revenue]) => ({
+    const revenueTrend = Object.entries(dailyCents).map(([date, cents]) => ({
         date,
         label: dayjs(date).format('MMM D'),
-        revenue: Math.round(revenue * 100) / 100
+        revenue: fromCents(cents) // gross revenue
     }))
 
-    // ── Store performance (this month) ─────────────────────────────────────────
+    // ── Store performance (this month, gross revenue) ────────────────────────
     const storeMonthReports = await prisma.dailyReport.groupBy({
         by: ['store_id'],
         where: { report_date: { gte: monthStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
-        _sum: { total_amount: true, cash_amount: true, card_amount: true },
+        _sum: { cash_amount: true, card_amount: true },
         _count: { id: true }
     })
-
     const storeMap = new Map(activeStores.map(s => [s.id, s]))
     const storePerformance = storeMonthReports
-        .map(r => ({
-            store_id: r.store_id,
-            name: storeMap.get(r.store_id)?.name || 'Unknown',
-            city: storeMap.get(r.store_id)?.city || '',
-            revenue: Math.round((Number(r._sum.cash_amount || 0) + Number(r._sum.card_amount || 0)) * 100) / 100,
-            cash: Math.round(Number(r._sum.cash_amount || 0) * 100) / 100,
-            card: Math.round(Number(r._sum.card_amount || 0) * 100) / 100,
-            reports: r._count.id
-        }))
+        .map(r => {
+            const cashCents = toCents(r._sum.cash_amount)
+            const cardCents = toCents(r._sum.card_amount)
+            return {
+                store_id: r.store_id,
+                name: storeMap.get(r.store_id)?.name || 'Unknown',
+                city: storeMap.get(r.store_id)?.city || '',
+                revenue: fromCents(cashCents + cardCents), // gross revenue
+                grossRevenue: fromCents(cashCents + cardCents),
+                cash: fromCents(cashCents),
+                card: fromCents(cardCents),
+                reports: r._count.id
+            }
+        })
         .sort((a, b) => b.revenue - a.revenue)
 
-    // ── Missing report calendar (last 14 days) ─────────────────────────────────
-    const cal14Start = now.subtract(13, 'day').startOf('day')
-    const cal14Obj = new Date(`${cal14Start.format('YYYY-MM-DD')}T00:00:00.000Z`)
+    // ── Missing report calendar (last 14 days, default-timezone dates) ──────
+    const cal14StartStr = addDaysStr(todayStrDefault, -13)
     const cal14Reports = await prisma.dailyReport.findMany({
-        where: { report_date: { gte: cal14Obj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
+        where: { report_date: { gte: dateOnlyUtc(cal14StartStr), lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
         select: { store_id: true, report_date: true }
     })
-    const cal14Set = new Set(cal14Reports.map(r => `${r.store_id}_${dayjs.utc(r.report_date).format('YYYY-MM-DD')}`))
+    const cal14Set = new Set(cal14Reports.map(r => `${r.store_id}_${r.report_date.toISOString().slice(0, 10)}`))
     const calendarDays = []
     for (let i = 13; i >= 0; i--) {
-        const d = now.subtract(i, 'day')
-        const dateStr = d.format('YYYY-MM-DD')
-        const dayName = d.format('dddd')
-        
-        const validStores = activeStores.filter(store => {
-            const ops: any = typeof store.operating_hours === 'string' && store.operating_hours ? JSON.parse(store.operating_hours) : store.operating_hours;
-            if (!ops || !ops[dayName]) return true;
-            return ops[dayName].isOpen;
-        })
-        
-        const submitted = validStores.filter(s => cal14Set.has(`${s.id}_${dateStr}`)).length
-        
+        const dateStr = addDaysStr(todayStrDefault, -i)
+        const dayName = dayjs.utc(dateStr).format('dddd')
+        const openStores = activeStores.filter(s => isStoreOpenOn(s, dateStr))
+        const submitted = openStores.filter(s => cal14Set.has(`${s.id}_${dateStr}`)).length
+        // Today: not-yet-due stores are Pending, not Missing.
+        let missing = openStores.length - submitted
+        let pending = 0
+        if (dateStr === todayStrDefault) {
+            const unsubmitted = openStores.filter(s => !cal14Set.has(`${s.id}_${dateStr}`))
+            missing = unsubmitted.filter(s => isReportDue(s, now, storeToday.get(s.id))).length
+            pending = unsubmitted.length - missing
+        }
         calendarDays.push({
             date: dateStr,
-            label: d.format('MMM D'),
-            dayName: dayName,
+            label: dayjs(dateStr).format('MMM D'),
+            dayName,
             submitted,
-            total: validStores.length,
-            missing: validStores.length - submitted
+            total: openStores.length,
+            missing,
+            pending
         })
     }
 
-    // ── Top submitters (this month, by report count) ───────────────────────────
+    // ── Top submitters (this month, by report count) ─────────────────────────
     const topSubmitters = await prisma.dailyReport.groupBy({
         by: ['submitted_by_user_id'],
         where: { report_date: { gte: monthStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
@@ -249,9 +262,8 @@ export async function GET() {
         orderBy: { _count: { id: 'desc' } },
         take: 5
     })
-    const submitterIds = topSubmitters.map(s => s.submitted_by_user_id)
     const submitterUsers = await prisma.user.findMany({
-        where: { id: { in: submitterIds } },
+        where: { id: { in: topSubmitters.map(s => s.submitted_by_user_id) } },
         select: { id: true, name: true, role: true }
     })
     const submitterMap = new Map(submitterUsers.map(u => [u.id, u]))
@@ -260,10 +272,10 @@ export async function GET() {
         name: submitterMap.get(s.submitted_by_user_id)?.name || 'Unknown',
         role: submitterMap.get(s.submitted_by_user_id)?.role || '',
         reports: s._count.id,
-        revenue: Math.round((Number(s._sum.cash_amount || 0) + Number(s._sum.card_amount || 0)) * 100) / 100
+        revenue: fromCents(toCents(s._sum.cash_amount) + toCents(s._sum.card_amount)) // gross
     }))
 
-    // ── Low Stock Inventory ────────────────────────────────────────────────────
+    // ── Low stock inventory (active stores only) ─────────────────────────────
     const inventory = await prisma.inventoryItem.findMany({
         where: { store_id: { in: allStoreIds } },
         select: { id: true, name: true, sku: true, quantity: true, reorder_level: true, store: { select: { name: true } } }
@@ -271,19 +283,31 @@ export async function GET() {
     const lowStockItems = inventory.filter(i => i.quantity <= i.reorder_level)
 
     return NextResponse.json({
+        definitions: METRIC_DEFINITIONS,
         kpi: {
-            todayCash,
+            // Legacy field names kept for the UI; labelled aliases alongside.
+            todayCash, // = todayNetCash
+            todayNetCash: todayCash,
+            todayGrossCash: todaySummary.grossCash,
             todayCard,
-            todayTotal,
-            todayExpenses: todayStaffExp + todayAdminCashExp,
-            weekRevenue,
-            monthRevenue,
-            monthCash,
+            todayTotal, // = todayNetTotal
+            todayNetTotal: todayTotal,
+            todayGrossRevenue: todaySummary.grossRevenue,
+            todayExpenses: fromCents(
+                toCents(todaySummary.staffExpenses) + toCents(todaySummary.payouts) + todayAdminCashExpCents),
+            weekRevenue, // gross
+            weekGrossRevenue: weekRevenue,
+            monthRevenue, // gross
+            monthGrossRevenue: monthRevenue,
+            monthCash, // = monthNetCash
+            monthNetCash: monthCash,
+            monthGrossCash: monthSummary.grossCash,
             monthCard,
             monthExpenses,
-            totalStores,
+            totalStores, // active stores in company
             totalUsers,
-            missingToday,
+            missingToday, // due (past cutoff+grace) and unsubmitted, open stores
+            pendingToday, // open, unsubmitted, not yet due
             unverifiedCount
         },
         revenueTrend,

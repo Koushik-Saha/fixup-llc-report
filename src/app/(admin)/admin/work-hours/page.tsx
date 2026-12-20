@@ -7,6 +7,7 @@ import { Pagination } from "@/components/Pagination"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -130,7 +131,7 @@ function WorkHoursPage() {
                     {preset === 'Custom' && (
                         <div className="flex items-center gap-2 bg-white px-3 py-1.5 border border-gray-300 rounded shadow-sm">
                             <input type="date" value={startDate} onChange={(e) => handleCustomDate('start', e.target.value)} className="text-sm border-none focus:ring-0 p-0 text-gray-900 font-medium" />
-                            <span className="text-gray-400">to</span>
+                            <span className="text-gray-600">to</span>
                             <input type="date" value={endDate} onChange={(e) => handleCustomDate('end', e.target.value)} className="text-sm border-none focus:ring-0 p-0 text-gray-900 font-medium" />
                         </div>
                     )}
@@ -162,7 +163,7 @@ function WorkHoursPage() {
                                                 <td className="px-6 py-4 whitespace-nowrap">
                                                     <Link href={`/admin/work-hours/${d.user_id}?startDate=${startDate}&endDate=${endDate}&preset=${preset}`} className="block">
                                                         <div className="text-sm font-bold text-blue-700 group-hover:text-blue-900 group-hover:underline">{d.name}</div>
-                                                        <div className="text-xs text-gray-400 mt-0.5 group-hover:text-blue-500">View details →</div>
+                                                        <div className="text-xs text-gray-600 mt-0.5 group-hover:text-blue-500">View details →</div>
                                                     </Link>
                                                 </td>
                                                 <td className="px-6 py-4 whitespace-nowrap"><div className="text-sm text-gray-500">{d.role}</div></td>
@@ -170,7 +171,7 @@ function WorkHoursPage() {
                                                 <td className="px-6 py-4 whitespace-nowrap text-center">
                                                     <span className="inline-flex items-center px-3 py-0.5 rounded-full text-sm font-bold bg-blue-100 text-blue-800">{d.total_hours.toFixed(2)} hrs</span>
                                                 </td>
-                                                <td className="px-6 py-4 whitespace-nowrap text-right font-bold text-green-700">${d.total_earned.toFixed(2)}</td>
+                                                <td className="px-6 py-4 whitespace-nowrap text-right font-bold text-green-700">{formatMoney(d.total_earned)}</td>
                                             </tr>
                                         ))}
                                         {paged.length === 0 && (

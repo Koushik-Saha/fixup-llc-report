@@ -8,6 +8,7 @@ import { Pagination } from "@/components/Pagination"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -152,7 +153,7 @@ function ExpensesDashboard() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900">Store Expenses</h1>
-                    <p className="text-sm text-gray-400 mt-0.5">Review and approve expense submissions</p>
+                    <p className="text-sm text-gray-600 mt-0.5">Review and approve expense submissions</p>
                 </div>
                 <button onClick={() => { setExpenseStore(stores[0]?.id || ""); setAddOpen(true) }}
                     className="bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-lg shadow font-medium text-sm transition">
@@ -167,12 +168,12 @@ function ExpensesDashboard() {
                     <p className="text-xs text-yellow-600 font-semibold mt-0.5">Pending Review</p>
                 </div>
                 <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-center">
-                    <p className="text-2xl font-black text-green-700">${totalAmount.toFixed(2)}</p>
+                    <p className="text-2xl font-black text-green-700">{formatMoney(totalAmount)}</p>
                     <p className="text-xs text-green-600 font-semibold mt-0.5">Approved This Month</p>
                 </div>
                 <div className="bg-white border border-gray-200 rounded-xl p-4 text-center">
                     <p className="text-2xl font-black text-gray-900">{expenses.length}</p>
-                    <p className="text-xs text-gray-400 font-semibold mt-0.5">Total Submitted</p>
+                    <p className="text-xs text-gray-600 font-semibold mt-0.5">Total Submitted</p>
                 </div>
             </div>
 
@@ -204,16 +205,17 @@ function ExpensesDashboard() {
             </div>
 
             {/* Table */}
-            <div className="bg-white shadow rounded-xl overflow-hidden overflow-x-auto">
+            <div className="bg-white shadow rounded-xl overflow-x-auto">
                 {loading ? (
                     <div className="p-6"><SkeletonRow rows={5} /></div>
                 ) : (
-                    <table className="min-w-full divide-y divide-gray-200">
+                    <table className="table-sticky-edges min-w-[1150px] w-full divide-y divide-gray-200">
                         <thead className="bg-gray-50">
                             <tr>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Store</th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Category</th>
+                                <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Amount</th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Method</th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Submitted By</th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
@@ -230,7 +232,7 @@ function ExpensesDashboard() {
                                     <td className="px-4 py-3 text-sm whitespace-nowrap">
                                         <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-indigo-100 text-indigo-700">{exp.category}</span>
                                     </td>
-                                    <td className="px-4 py-3 text-sm font-bold text-red-600 whitespace-nowrap">-${Number(exp.amount).toFixed(2)}</td>
+                                    <td className="px-4 py-3 text-sm font-bold text-red-600 whitespace-nowrap text-right">-{formatMoney(Number(exp.amount))}</td>
                                     <td className="px-4 py-3 text-sm whitespace-nowrap">
                                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${exp.payment_method === 'Cash' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-700'}`}>
                                             {exp.payment_method}
@@ -239,8 +241,8 @@ function ExpensesDashboard() {
                                     <td className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">{exp.user.name}</td>
                                     <td className="px-4 py-3 whitespace-nowrap">
                                         {statusBadge(exp.approval_status)}
-                                        {exp.reviewed_by && <p className="text-xs text-gray-400 mt-0.5">by {exp.reviewed_by.name}</p>}
-                                        {exp.review_note && <p className="text-xs text-gray-400 italic mt-0.5">"{exp.review_note}"</p>}
+                                        {exp.reviewed_by && <p className="text-xs text-gray-600 mt-0.5">by {exp.reviewed_by.name}</p>}
+                                        {exp.review_note && <p className="text-xs text-gray-600 italic mt-0.5">"{exp.review_note}"</p>}
                                     </td>
                                     <td className="px-4 py-3 text-sm text-gray-500 max-w-[180px] truncate">{exp.notes || <span className="italic text-gray-300">—</span>}</td>
                                     <td className="px-4 py-3 whitespace-nowrap text-xs">
@@ -251,7 +253,7 @@ function ExpensesDashboard() {
                                                 <span>📋 Daily Report</span>
                                             </button>
                                         ) : (
-                                            <span className="text-gray-400 font-medium px-2 py-1">Admin Log</span>
+                                            <span className="text-gray-600 font-medium px-2 py-1">Admin Log</span>
                                         )}
                                     </td>
                                     {tab === 'Pending' && (
@@ -271,17 +273,17 @@ function ExpensesDashboard() {
                                                 </div>
                                             )}
                                             {isManager && exp.approval_status === 'Pending' && exp.source !== 'DailyReport' && (
-                                                <span className="text-xs text-gray-400 italic">Pending Admin Review</span>
+                                                <span className="text-xs text-gray-600 italic">Pending Admin Review</span>
                                             )}
                                             {exp.source === 'DailyReport' && (
-                                                <span className="text-xs text-gray-400 italic">Verify via Report</span>
+                                                <span className="text-xs text-gray-600 italic">Verify via Report</span>
                                             )}
                                         </td>
                                     )}
                                 </tr>
                             ))}
                             {paged.length === 0 && (
-                                <tr><td colSpan={tab === 'Pending' ? 8 : 7} className="px-6 py-10 text-center text-gray-400">
+                                <tr><td colSpan={tab === 'Pending' ? 10 : 9} className="px-6 py-10 text-center text-gray-600">
                                     {tab === 'Pending' ? '🎉 No pending expenses — all caught up!' : 'No expenses found for this period.'}
                                 </td></tr>
                             )}
@@ -300,7 +302,7 @@ function ExpensesDashboard() {
                     <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6" onClick={e => e.stopPropagation()}>
                         <div className="flex justify-between items-center mb-5">
                             <h3 className="text-lg font-bold text-gray-900">Log Store Expense</h3>
-                            <button onClick={() => setAddOpen(false)} className="text-gray-400 hover:text-gray-600 text-2xl font-bold">×</button>
+                            <button onClick={() => setAddOpen(false)} aria-label="Close add expense dialog" className="text-gray-600 hover:text-gray-800 text-2xl font-bold">×</button>
                         </div>
                         <form onSubmit={handleAddExpense} className="space-y-4">
                             <div>
@@ -367,11 +369,11 @@ function ExpensesDashboard() {
                             {reviewAction === 'approve' ? '✓ Approve Expense' : '✕ Reject Expense'}
                         </h3>
                         <div className="bg-gray-50 rounded-xl p-4 mb-4 mt-3 text-sm space-y-1">
-                            <div className="flex justify-between"><span className="text-gray-400">Store</span><span className="font-semibold text-gray-900">{reviewTarget.store.name}</span></div>
-                            <div className="flex justify-between"><span className="text-gray-400">Category</span><span className="font-semibold">{reviewTarget.category}</span></div>
-                            <div className="flex justify-between"><span className="text-gray-400">Amount</span><span className="font-bold text-red-600">-${Number(reviewTarget.amount).toFixed(2)}</span></div>
-                            <div className="flex justify-between"><span className="text-gray-400">Submitted by</span><span>{reviewTarget.user.name}</span></div>
-                            {reviewTarget.notes && <div className="flex justify-between"><span className="text-gray-400">Notes</span><span className="italic">{reviewTarget.notes}</span></div>}
+                            <div className="flex justify-between"><span className="text-gray-600">Store</span><span className="font-semibold text-gray-900">{reviewTarget.store.name}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-600">Category</span><span className="font-semibold">{reviewTarget.category}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-600">Amount</span><span className="font-bold text-red-600">-{formatMoney(Number(reviewTarget.amount))}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-600">Submitted by</span><span>{reviewTarget.user.name}</span></div>
+                            {reviewTarget.notes && <div className="flex justify-between"><span className="text-gray-600">Notes</span><span className="italic">{reviewTarget.notes}</span></div>}
                         </div>
                         <div className="mb-4">
                             <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">
