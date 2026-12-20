@@ -6,7 +6,7 @@ import { Resend } from 'resend'
 export const dynamic = 'force-dynamic'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
-const FROM_EMAIL = process.env.SMTP_FROM_EMAIL || 'noreply@c5k.co'
+const FROM_EMAIL = process.env.EMAIL_FROM || process.env.SMTP_FROM_EMAIL || 'onboarding@resend.dev'
 const FROM_NAME = process.env.SMTP_FROM_NAME || 'C5K Platform'
 
 function parseHours(timeStr: string | null | undefined): number | null {
@@ -147,7 +147,8 @@ export async function GET(req: Request) {
         });
 
         if (error) {
-            console.error('Resend Error:', error)
+            console.error('[email] Weekly-hours send failed: Resend error:', error,
+                'Check RESEND_API_KEY is valid and the from-domain is verified in Resend.')
             return NextResponse.json({ error: error.message }, { status: 500 })
         }
 
