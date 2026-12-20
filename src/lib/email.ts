@@ -2,10 +2,38 @@ import { Resend } from 'resend'
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null
 
-const FROM_EMAIL = process.env.EMAIL_FROM || 'onboarding@resend.dev'
+// From-address resolution: EMAIL_FROM first, then the SMTP_FROM_EMAIL already
+// set in production, then Resend's sandbox sender as a last resort (it only
+// delivers to the Resend account owner, so warn loudly when it is used).
+export const FROM_EMAIL =
+    process.env.EMAIL_FROM || process.env.SMTP_FROM_EMAIL || 'onboarding@resend.dev'
+
+if (!process.env.EMAIL_FROM && !process.env.SMTP_FROM_EMAIL) {
+    console.warn(
+        '[email] Neither EMAIL_FROM nor SMTP_FROM_EMAIL is set; falling back to ' +
+        'onboarding@resend.dev, which only delivers to the Resend account owner. ' +
+        'Set EMAIL_FROM to a verified sender.'
+    )
+}
+if (!process.env.RESEND_API_KEY) {
+    console.error('[email] RESEND_API_KEY is missing; all outgoing email is disabled.')
+}
 
 // Useful when sending to admins, defaulting to the verified dev email or configurable admin email
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || process.env.EMAIL_FROM || 'onboarding@resend.dev'
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || FROM_EMAIL
+
+// Resend's SDK returns { error } instead of throwing, so an invalid/revoked
+// API key used to fail silently. Surface it as a clear log line.
+function logResendResult(context: string, result: { error?: { message?: string; statusCode?: number } | null }) {
+    if (result?.error) {
+        console.error(
+            `[email] ${context} failed: Resend error` +
+            `${result.error.statusCode ? ` ${result.error.statusCode}` : ''}: ` +
+            `${result.error.message || 'unknown error'}. ` +
+            'Check RESEND_API_KEY is valid and the from-domain is verified in Resend.'
+        )
+    }
+}
 
 export async function sendIrregularEditAlert({
     storeName,
@@ -24,7 +52,7 @@ export async function sendIrregularEditAlert({
     }
 
     try {
-        await resend.emails.send({
+        logResendResult('send', await resend.emails.send({
             from: FROM_EMAIL,
             to: ADMIN_EMAIL,
             subject: `⚠️ Irregular Edit Alert: ${storeName}`,
@@ -40,7 +68,7 @@ export async function sendIrregularEditAlert({
                 <pre style="background: #f4f4f5; padding: 12px; border-radius: 6px;">${changesText}</pre>
                 <p>Please log in to the admin panel to review the full edit history.</p>
             `
-        })
+        }))
     } catch (error) {
         console.error('Failed to send irregular edit alert:', error)
     }
@@ -67,7 +95,7 @@ export async function sendDailySummary({
     }
 
     try {
-        await resend.emails.send({
+        logResendResult('send', await resend.emails.send({
             from: FROM_EMAIL,
             to: ADMIN_EMAIL, // Adjust to send to a specific list of recipients in the future
             subject: `📊 Daily Summary: ${storeName} (${reportDate})`,
@@ -84,7 +112,7 @@ export async function sendDailySummary({
                 
                 <p><a href="${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/admin/reports">View Report in Dashboard</a></p>
             `
-        })
+        }))
     } catch (error) {
         console.error('Failed to send daily summary email:', error)
     }
@@ -100,10 +128,10 @@ export async function sendPasswordResetToken(email: string, token: string) {
     const resetUrl = `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/reset-password?token=${token}&email=${encodeURIComponent(email)}`
 
     try {
-        await resend.emails.send({
+        logResendResult('send', await resend.emails.send({
             from: FROM_EMAIL,
             to: email,
-            subject: '🔐 Password Reset Request – FixUp',
+            subject: '🔐 Password Reset Request – FixItUp',
             html: `
 <!DOCTYPE html>
 <html lang="en">
@@ -117,7 +145,7 @@ export async function sendPasswordResetToken(email: string, token: string) {
         <tr>
           <td align="center" style="padding-bottom:24px;">
             <div style="display:inline-block;background:#1e293b;border-radius:12px;padding:12px 24px;">
-              <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:0.5px;">⚡ FixUp</span>
+              <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:0.5px;">⚡ FixItUp</span>
             </div>
           </td>
         </tr>
@@ -203,7 +231,7 @@ export async function sendPasswordResetToken(email: string, token: string) {
         <tr>
           <td align="center" style="padding-top:24px;">
             <p style="margin:0;font-size:12px;color:#94a3b8;">
-              © ${new Date().getFullYear()} FixUp · This is an automated message, please do not reply.
+              © ${new Date().getFullYear()} FixItUp · This is an automated message, please do not reply.
             </p>
           </td>
         </tr>
@@ -214,7 +242,7 @@ export async function sendPasswordResetToken(email: string, token: string) {
 </body>
 </html>
             `
-        })
+        }))
     } catch (error) {
         console.error('Failed to send password reset email:', error)
     }
@@ -229,7 +257,7 @@ export async function sendMissingReportReminder(email: string, name: string, sto
 
     try {
         const loginUrl = `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/login`
-        await resend.emails.send({
+        logResendResult('send', await resend.emails.send({
             from: FROM_EMAIL,
             to: email,
             subject: `Action Required: Missing Daily Report for ${dateStr}`,
@@ -247,7 +275,7 @@ export async function sendMissingReportReminder(email: string, name: string, sto
                     <p style="font-size: 12px; color: #666; margin-top: 20px;">This is an automated system reminder. Please contact your manager if you have already submitted this report.</p>
                 </div>
             `
-        })
+        }))
     } catch (error) {
         console.error('Failed to send missing report reminder:', error)
     }
