@@ -44,9 +44,10 @@ const LoginPage = () => {
     return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50">
             <div className="max-w-md w-full p-8 bg-white rounded-lg shadow-md">
-                <h2 className="text-3xl font-bold text-center text-gray-800 mb-8">
-                    Daily Sales Reporting
+                <h2 className="text-3xl font-bold text-center text-gray-800 mb-2">
+                    FixUp
                 </h2>
+                <p className="text-center text-sm text-gray-600 mb-8">Daily sales reporting for your stores</p>
                 {error && (
                     <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-4">
                         {error}
@@ -117,7 +118,7 @@ const LoginPage = () => {
                                 />
                                 <button
                                     type="button"
-                                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 focus:outline-none"
+                                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-600 hover:text-gray-600 focus:outline-none"
                                     onClick={() => setShowPassword(!showPassword)}
                                 >
                                     {showPassword ? (

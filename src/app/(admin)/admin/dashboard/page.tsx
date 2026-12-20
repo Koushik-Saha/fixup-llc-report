@@ -6,6 +6,7 @@ import {
     BarChart, Bar, Cell, Legend
 } from "recharts"
 import dayjs from "dayjs"
+import { formatMoney } from "@/lib/money"
 
 type DashboardData = {
     kpi: {
@@ -21,6 +22,7 @@ type DashboardData = {
         totalStores: number
         totalUsers: number
         missingToday: number
+        pendingToday?: number
         unverifiedCount: number
     }
     revenueTrend: { date: string; label: string; revenue: number }[]
@@ -31,11 +33,12 @@ type DashboardData = {
         store_id: string; store_name: string; store_city: string
         submitted: boolean; report_id: string | null
         submitted_by: string | null; total_amount: number | null; status: string
+        timezone?: string; report_cutoff_time?: string | null; report_grace_minutes?: number | null
     }[]
     lowStockItems: { id: string; name: string; sku: string | null; quantity: number; reorder_level: number; store: { name: string } }[]
 }
 
-function fmt(n: number) { return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }
+function fmt(n: number) { return formatMoney(n) }
 
 const STORE_COLORS = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6']
 
@@ -87,7 +90,7 @@ export default function AdminDashboardPage() {
             {/* KPI Cards — Row 1: Revenue */}
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="bg-white rounded-xl shadow border-t-4 border-indigo-500 p-5">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Today's Net</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Today's Net</p>
                     <p className="text-2xl font-black text-indigo-700 mt-1">{fmt(kpi.todayTotal)}</p>
                     <div className="mt-2 flex gap-2 text-xs text-gray-500">
                         <span className="bg-green-50 text-green-700 px-1.5 py-0.5 rounded font-medium">Net Cash {fmt(kpi.todayCash)}</span>
@@ -95,31 +98,32 @@ export default function AdminDashboardPage() {
                     </div>
                 </div>
                 <div className="bg-white rounded-xl shadow border-t-4 border-blue-500 p-5">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">This Week</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">This Week</p>
                     <p className="text-2xl font-black text-blue-700 mt-1">{fmt(kpi.weekRevenue)}</p>
-                    <p className="text-xs text-gray-400 mt-2">Mon – Today</p>
+                    <p className="text-xs text-gray-600 mt-2">Mon – Today</p>
                 </div>
                 <div className="bg-white rounded-xl shadow border-t-4 border-green-500 p-5">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">This Month Revenue</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">This Month Gross Revenue (cash+card)</p>
                     <p className="text-2xl font-black text-green-700 mt-1">{fmt(kpi.monthRevenue)}</p>
                     <div className="mt-2 flex gap-2 text-xs text-gray-500">
                         <span className="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-medium">Net Cash {fmt(kpi.monthCash)}</span>
                         <span className="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-medium">Card {fmt(kpi.monthCard)}</span>
                     </div>
+                    <p className="text-xs text-gray-600 mt-2">Gross = cash + card, before expenses</p>
                 </div>
                 <div className="bg-white rounded-xl shadow border-t-4 border-red-500 p-5">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Monthly Expenses</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Monthly Expenses</p>
                     <p className="text-2xl font-black text-red-700 mt-1">{fmt(kpi.monthExpenses)}</p>
-                    <div className="mt-2 flex gap-1 text-[10px] text-gray-400 items-baseline">
+                    <div className="mt-2 flex gap-1 text-[10px] text-gray-600 items-baseline">
                         <span className="font-medium text-red-600">Today: {fmt(kpi.todayExpenses)}</span>
                     </div>
                 </div>
                 <div className={`bg-white rounded-xl shadow border-t-4 p-5 ${kpi.missingToday > 0 ? 'border-red-500' : 'border-green-400'}`}>
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Missing Today</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Missing Today</p>
                     <p className={`text-2xl font-black mt-1 ${kpi.missingToday > 0 ? 'text-red-600' : 'text-green-600'}`}>
                         {kpi.missingToday === 0 ? '✓ All In' : `${kpi.missingToday} Store${kpi.missingToday > 1 ? 's' : ''}`}
                     </p>
-                    <p className="text-xs text-gray-400 mt-2">{kpi.totalStores} active stores total</p>
+                    <p className="text-xs text-gray-600 mt-2">{kpi.totalStores} active stores total · Missing = past cutoff (default 9:00 PM store time + 1h grace){typeof kpi.pendingToday === 'number' ? ` · ${kpi.pendingToday} pending, not yet due` : ''}</p>
                 </div>
             </div>
 
@@ -128,29 +132,30 @@ export default function AdminDashboardPage() {
                 <div className="bg-white rounded-xl shadow p-5 flex items-center gap-4">
                     <div className="w-12 h-12 rounded-full bg-indigo-50 flex items-center justify-center text-2xl">🏪</div>
                     <div>
-                        <p className="text-xs text-gray-400 font-medium uppercase">Active Stores</p>
+                        <p className="text-xs text-gray-600 font-medium uppercase">Active Stores</p>
                         <p className="text-2xl font-black text-gray-900">{kpi.totalStores}</p>
                     </div>
                 </div>
                 <div className="bg-white rounded-xl shadow p-5 flex items-center gap-4">
                     <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center text-2xl">👥</div>
                     <div>
-                        <p className="text-xs text-gray-400 font-medium uppercase">Active Staff</p>
+                        <p className="text-xs text-gray-600 font-medium uppercase">Active Staff</p>
                         <p className="text-2xl font-black text-gray-900">{kpi.totalUsers}</p>
                     </div>
                 </div>
                 <Link href="/admin/reports?status=Submitted" className="bg-white rounded-xl shadow p-5 flex items-center gap-4 hover:shadow-md transition">
                     <div className="w-12 h-12 rounded-full bg-yellow-50 flex items-center justify-center text-2xl">📋</div>
                     <div>
-                        <p className="text-xs text-gray-400 font-medium uppercase">Unverified</p>
+                        <p className="text-xs text-gray-600 font-medium uppercase">Unverified</p>
                         <p className="text-2xl font-black text-yellow-600">{kpi.unverifiedCount}</p>
                     </div>
                 </Link>
                 <Link href="/admin/reports?status=Missing" className="bg-white rounded-xl shadow p-5 flex items-center gap-4 hover:shadow-md transition">
                     <div className="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center text-2xl">❌</div>
                     <div>
-                        <p className="text-xs text-gray-400 font-medium uppercase">Missing Today</p>
+                        <p className="text-xs text-gray-600 font-medium uppercase">Missing Today</p>
                         <p className={`text-2xl font-black ${kpi.missingToday > 0 ? 'text-red-600' : 'text-green-600'}`}>{kpi.missingToday}</p>
+                        <p className="text-xs text-gray-600">Past cutoff only{typeof kpi.pendingToday === 'number' ? ` · ${kpi.pendingToday} pending` : ''}</p>
                     </div>
                 </Link>
             </div>
@@ -160,7 +165,7 @@ export default function AdminDashboardPage() {
                 <div className="flex items-center justify-between mb-4">
                     <div>
                         <h2 className="text-base font-bold text-gray-800">Today's Submission Status</h2>
-                        <p className="text-xs text-gray-400 mt-0.5">
+                        <p className="text-xs text-gray-600 mt-0.5">
                             {(todayStatus || []).filter(s => s.submitted).length} of {(todayStatus || []).length} stores submitted
                         </p>
                     </div>
@@ -175,18 +180,22 @@ export default function AdminDashboardPage() {
                                 ? s.status === 'Verified'
                                     ? 'bg-green-50 border-green-200 hover:bg-green-100 hover:shadow-sm cursor-pointer'
                                     : 'bg-blue-50 border-blue-200 hover:bg-blue-100 hover:shadow-sm cursor-pointer'
-                                : 'bg-red-50 border-red-200'
+                                : s.status === 'Pending'
+                                    ? 'bg-amber-50 border-amber-200'
+                                    : s.status === 'Closed'
+                                        ? 'bg-gray-50 border-gray-200'
+                                        : 'bg-red-50 border-red-200'
                         }`
                         const inner = (
                             <>
                                 <div className="flex items-center gap-3">
-                                    <span className="text-lg">
-                                        {s.submitted ? (s.status === 'Verified' ? '✅' : '📤') : '❌'}
+                                    <span className="text-lg" aria-hidden="true">
+                                        {s.submitted ? (s.status === 'Verified' ? '✅' : '📤') : s.status === 'Pending' ? '⏳' : s.status === 'Closed' ? '○' : '❌'}
                                     </span>
                                     <div>
                                         <p className="text-sm font-bold text-gray-900 leading-tight">{s.store_name}</p>
-                                        <p className="text-xs text-gray-400">
-                                            {s.submitted ? `by ${s.submitted_by}` : 'Not submitted'}
+                                        <p className="text-xs text-gray-600">
+                                            {s.submitted ? `by ${s.submitted_by}` : s.status === 'Pending' ? `Not submitted yet — due after cutoff${s.report_cutoff_time ? ` (${s.report_cutoff_time} store time${s.report_grace_minutes ? ` + ${s.report_grace_minutes}m grace` : ''})` : ''}` : s.status === 'Closed' ? 'Closed today — no report due' : 'Not submitted — past cutoff'}
                                         </p>
                                     </div>
                                 </div>
@@ -197,12 +206,12 @@ export default function AdminDashboardPage() {
                                             <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
                                                 s.status === 'Verified' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
                                             }`}>
-                                                {s.status === 'Verified' ? '✓ Verified' : 'View →'}
+                                                {s.status === 'Verified' ? '✓ Verified' : '📤 Submitted — view'}
                                             </span>
                                         </>
                                     ) : (
-                                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
-                                            Missing
+                                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${s.status === 'Pending' ? 'bg-amber-100 text-amber-800' : s.status === 'Closed' ? 'bg-gray-200 text-gray-700' : 'bg-red-100 text-red-700'}`}>
+                                            {s.status === 'Pending' ? '⏳ Pending' : s.status === 'Closed' ? '○ Closed' : '❌ Missing'}
                                         </span>
                                     )}
                                 </div>
@@ -226,7 +235,7 @@ export default function AdminDashboardPage() {
                 <div className="flex justify-between items-center mb-4">
                     <div>
                         <h2 className="text-base font-bold text-gray-800">Revenue Trend</h2>
-                        <p className="text-xs text-gray-400">Last 30 days across all stores</p>
+                        <p className="text-xs text-gray-600">Last 30 days across all active stores</p>
                     </div>
                 </div>
                 <ResponsiveContainer width="100%" height={220}>
@@ -238,9 +247,9 @@ export default function AdminDashboardPage() {
                             </linearGradient>
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                        <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#9ca3af' }}
+                        <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#4b5563' }}
                             tickLine={false} interval={Math.floor(revenueTrend.length / 7)} />
-                        <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} tickLine={false} axisLine={false}
+                        <YAxis tick={{ fontSize: 11, fill: '#4b5563' }} tickLine={false} axisLine={false}
                             tickFormatter={v => `$${(v / 1000).toFixed(0)}k`} width={44} />
                         <Tooltip formatter={(v: number | undefined) => [fmt(v ?? 0), 'Revenue']}
                             contentStyle={{ borderRadius: 8, border: 'none', boxShadow: '0 4px 16px rgba(0,0,0,0.08)', fontSize: 13 }} />
@@ -256,16 +265,16 @@ export default function AdminDashboardPage() {
                 {/* Store Performance Bar Chart */}
                 <div className="bg-white rounded-xl shadow p-5">
                     <h2 className="text-base font-bold text-gray-800 mb-1">Store Performance</h2>
-                    <p className="text-xs text-gray-400 mb-4">Revenue this month, by store</p>
+                    <p className="text-xs text-gray-600 mb-4">Revenue this month, by store</p>
                     {storePerformance.length === 0 ? (
-                        <p className="text-center text-gray-400 py-8 italic text-sm">No data this month yet</p>
+                        <p className="text-center text-gray-600 py-8 italic text-sm">No data this month yet</p>
                     ) : (
                         <>
                             <ResponsiveContainer width="100%" height={Math.max(220, storePerformance.length * 52)}>
                                 <BarChart data={storePerformance} layout="vertical"
                                     margin={{ top: 0, right: 20, left: 10, bottom: 0 }}>
                                     <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f3f4f6" />
-                                    <XAxis type="number" tick={{ fontSize: 10, fill: '#9ca3af' }} tickLine={false}
+                                    <XAxis type="number" tick={{ fontSize: 10, fill: '#4b5563' }} tickLine={false}
                                         axisLine={false} tickFormatter={v => `$${(v / 1000).toFixed(0)}k`} />
                                     <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: '#4b5563' }}
                                         tickLine={false} axisLine={false} width={140} />
@@ -283,10 +292,10 @@ export default function AdminDashboardPage() {
                                 {storePerformance.map((s, i) => (
                                     <div key={s.store_id} className="flex items-center justify-between py-1.5">
                                         <div className="flex items-center gap-2">
-                                            <span className="text-xs font-black text-gray-400 w-4">#{i + 1}</span>
+                                            <span className="text-xs font-black text-gray-600 w-4">#{i + 1}</span>
                                             <div>
                                                 <p className="text-sm font-semibold text-gray-800">{s.name}</p>
-                                                <p className="text-xs text-gray-400">{s.city} · {s.reports} reports</p>
+                                                <p className="text-xs text-gray-600">{s.city} · {s.reports} report{s.reports === 1 ? '' : 's'}</p>
                                             </div>
                                         </div>
                                         <p className="text-sm font-bold text-indigo-700">{fmt(s.revenue)}</p>
@@ -302,23 +311,23 @@ export default function AdminDashboardPage() {
                     {/* Top Performers */}
                     <div className="bg-white rounded-xl shadow p-5">
                         <h2 className="text-base font-bold text-gray-800 mb-1">Top Performers</h2>
-                        <p className="text-xs text-gray-400 mb-3">Staff by reports submitted this month</p>
+                        <p className="text-xs text-gray-600 mb-3">Staff by reports submitted this month</p>
                         {topPerformers.length === 0 ? (
-                            <p className="text-center text-gray-400 py-4 italic text-sm">No data this month yet</p>
+                            <p className="text-center text-gray-600 py-4 italic text-sm">No data this month yet</p>
                         ) : (
                             <div className="space-y-2">
                                 {topPerformers.map((p, i) => (
                                     <div key={p.user_id} className="flex items-center gap-3">
-                                        <span className={`w-6 h-6 rounded-full text-xs font-black flex items-center justify-center ${i === 0 ? 'bg-yellow-100 text-yellow-700' : i === 1 ? 'bg-gray-100 text-gray-600' : i === 2 ? 'bg-orange-100 text-orange-700' : 'bg-gray-50 text-gray-400'}`}>
+                                        <span className={`w-6 h-6 rounded-full text-xs font-black flex items-center justify-center ${i === 0 ? 'bg-yellow-100 text-yellow-700' : i === 1 ? 'bg-gray-100 text-gray-600' : i === 2 ? 'bg-orange-100 text-orange-700' : 'bg-gray-50 text-gray-600'}`}>
                                             {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}
                                         </span>
                                         <div className="flex-1">
                                             <p className="text-sm font-semibold text-gray-800">{p.name}</p>
-                                            <p className="text-xs text-gray-400">{p.role}</p>
+                                            <p className="text-xs text-gray-600">{p.role}</p>
                                         </div>
                                         <div className="text-right">
-                                            <p className="text-sm font-bold text-gray-900">{p.reports} reports</p>
-                                            <p className="text-xs text-gray-400">{fmt(p.revenue)}</p>
+                                            <p className="text-sm font-bold text-gray-900">{p.reports} report{p.reports === 1 ? '' : 's'}</p>
+                                            <p className="text-xs text-gray-600">{fmt(p.revenue)}</p>
                                         </div>
                                     </div>
                                 ))}
@@ -329,7 +338,7 @@ export default function AdminDashboardPage() {
                     {/* 14-Day Submission Calendar */}
                     <div className="bg-white rounded-xl shadow p-5">
                         <h2 className="text-base font-bold text-gray-800 mb-1">Submission Calendar</h2>
-                        <p className="text-xs text-gray-400 mb-3">Last 14 days — how many stores reported each day</p>
+                        <p className="text-xs text-gray-600 mb-3">Last 14 days — how many stores reported each day</p>
                         <div className="grid grid-cols-7 gap-1">
                             {calendarDays.map(day => {
                                 const pct = day.total > 0 ? day.submitted / day.total : 0
@@ -341,6 +350,7 @@ export default function AdminDashboardPage() {
                                     <Link href={`/admin/reports?startDate=${day.date}&endDate=${day.date}`}
                                         key={day.date}
                                         title={`${day.label}: ${day.submitted}/${day.total} stores reported`}
+                                        aria-label={`${day.label}: ${day.submitted} of ${day.total} stores reported. View reports for this day.`}
                                         className={`${bg} ${text} border ${border} ${isToday ? 'ring-2 ring-indigo-400' : ''} rounded-lg p-1.5 text-center hover:opacity-80 transition`}>
                                         <p className="text-[10px] font-medium opacity-70">{day.dayName}</p>
                                         <p className="text-xs font-bold">{dayjs(day.date).format('D')}</p>

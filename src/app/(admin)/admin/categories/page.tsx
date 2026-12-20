@@ -85,7 +85,7 @@ export default function AdminCategoriesPage() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900">Categories</h1>
-                    <p className="text-sm text-gray-400 mt-0.5">Manage report categories and business segments</p>
+                    <p className="text-sm text-gray-600 mt-0.5">Manage report categories and business segments</p>
                 </div>
                 <div className="flex gap-2">
                     <Link
@@ -106,7 +106,7 @@ export default function AdminCategoriesPage() {
             <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex flex-col sm:flex-row gap-4">
                 <div className="flex-1 relative">
                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <span className="text-gray-400">🔍</span>
+                        <span className="text-gray-600">🔍</span>
                     </div>
                     <input
                         type="text"
@@ -129,7 +129,7 @@ export default function AdminCategoriesPage() {
 
             <div className="bg-white shadow rounded-xl overflow-hidden">
                 <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-gray-200">
+                    <table className="table-sticky-edges min-w-[900px] w-full divide-y divide-gray-200">
                         <thead className="bg-gray-50">
                             <tr>
                                 <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
@@ -168,10 +168,10 @@ export default function AdminCategoriesPage() {
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-center font-medium">
                                         {category._count?.reports ? (
                                             <Link href={`/admin/categories/${category.id}/reports`} className="text-indigo-600 hover:text-indigo-900 border-b border-indigo-200 hover:border-indigo-600 transition">
-                                                {category._count.reports} Reports
+                                                {category._count.reports} Report{category._count.reports === 1 ? '' : 's'}
                                             </Link>
                                         ) : (
-                                            <span className="text-gray-400">0</span>
+                                            <span className="text-gray-600">0</span>
                                         )}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
@@ -194,7 +194,7 @@ export default function AdminCategoriesPage() {
                             ))}
                             {!loading && filteredCategories.length === 0 && (
                                 <tr>
-                                    <td colSpan={4} className="px-6 py-10 text-center text-gray-400">
+                                    <td colSpan={4} className="px-6 py-10 text-center text-gray-600">
                                         No categories found.
                                     </td>
                                 </tr>

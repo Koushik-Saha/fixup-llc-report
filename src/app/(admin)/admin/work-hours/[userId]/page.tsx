@@ -7,6 +7,7 @@ import SettlementModal from "./SettlementModal"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -118,7 +119,7 @@ function WorkHoursDetailContent({ params }: { params: Promise<{ userId: string }
                             {dayjs.utc(period.startDate).format('MMM D')} – {dayjs.utc(period.endDate).format('MMM D, YYYY')}
                         </p>
                         <p className="text-xs text-gray-400 mt-0.5">
-                            {isHourly ? `$${hourlyRate}/hr (Hourly)` : `$${user.base_salary.toFixed(2)} base (Salary)`}
+                            {isHourly ? `${formatMoney(hourlyRate)}/hr (Hourly)` : `${formatMoney(user.base_salary)} base (Salary)`}
                         </p>
                     </div>
                     <button 
@@ -152,7 +153,7 @@ function WorkHoursDetailContent({ params }: { params: Promise<{ userId: string }
                 </div>
                 <div className="bg-white rounded-xl shadow border-t-4 border-green-500 p-5 col-span-2 sm:col-span-1">
                     <p className="text-xs text-gray-400 font-semibold uppercase tracking-wide">Est. Gross Pay</p>
-                    <p className="text-3xl font-black text-green-700 mt-1">${summary.total_earned.toFixed(2)}</p>
+                    <p className="text-3xl font-black text-green-700 mt-1">{formatMoney(summary.total_earned)}</p>
                 </div>
             </div>
 
@@ -224,8 +225,8 @@ function WorkHoursDetailContent({ params }: { params: Promise<{ userId: string }
                                                     <td className="px-5 py-3 text-center">
                                                         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">{s.duration.toFixed(2)} hrs</span>
                                                     </td>
-                                                    {isHourly && <td className="px-5 py-3 text-sm text-right font-semibold text-green-700">${(earned || 0).toFixed(2)}</td>}
-                                                    <td className="px-5 py-3 text-sm text-right font-bold text-gray-900">${Number(s.total_amount).toFixed(2)}</td>
+                                                    {isHourly && <td className="px-5 py-3 text-sm text-right font-semibold text-green-700">{formatMoney((earned || 0))}</td>}
+                                                    <td className="px-5 py-3 text-sm text-right font-bold text-gray-900">{formatMoney(Number(s.total_amount))}</td>
                                                     <td className="px-5 py-3 text-center">
                                                         <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${s.status === 'Verified' ? 'bg-green-100 text-green-800' : 'bg-blue-100 text-blue-800'}`}>{s.status}</span>
                                                     </td>
@@ -253,8 +254,8 @@ function WorkHoursDetailContent({ params }: { params: Promise<{ userId: string }
                                     <td className="px-5 py-3 text-center">
                                         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-black bg-indigo-100 text-indigo-800">{summary.total_hours.toFixed(2)} hrs</span>
                                     </td>
-                                    {isHourly && <td className="px-5 py-3 text-right font-black text-green-700">${summary.total_earned.toFixed(2)}</td>}
-                                    <td className="px-5 py-3 text-right font-bold text-gray-600">${shifts.reduce((a, s) => a + Number(s.total_amount), 0).toFixed(2)}</td>
+                                    {isHourly && <td className="px-5 py-3 text-right font-black text-green-700">{formatMoney(summary.total_earned)}</td>}
+                                    <td className="px-5 py-3 text-right font-bold text-gray-600">{formatMoney(shifts.reduce((a, s) => a + Number(s.total_amount), 0))}</td>
                                     <td colSpan={2} />
                                 </tr>
                             </tfoot>

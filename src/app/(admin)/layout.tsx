@@ -56,24 +56,28 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         return () => clearInterval(interval)
     }, [session])
 
-    const navLink = (href: string, label: string, color?: string) => {
+    const navLink = (href: string, label: string, color?: string, beta?: boolean) => {
         const active = pathname === href
+        const plainLabel = label.replace(/^[^\p{L}\p{N}]+/u, '')
         return (
             <Link
                 href={href}
                 onClick={() => setIsSidebarOpen(false)}
-                className={`block py-2 px-4 rounded transition text-sm font-medium
+                aria-label={beta ? `${plainLabel} (Beta)` : plainLabel}
+                aria-current={active ? 'page' : undefined}
+                className={`flex items-center gap-2 py-2 px-4 rounded transition text-sm font-medium
                     ${active ? 'bg-brand text-white' : `hover:bg-gray-800 ${color ?? 'text-gray-200'}`}`}
             >
-                {label}
+                <span>{label}</span>
+                {beta && <span className="ml-auto rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300 border border-amber-400/40">Beta</span>}
             </Link>
         )
     }
 
     // Helper: show nav item based on permission for managers, always for admins
-    const mp = (perm: boolean, href: string, label: string, color?: string) => {
-        if (isAdmin) return navLink(href, label, color)
-        if (isManager && perm) return navLink(href, label, color)
+    const mp = (perm: boolean, href: string, label: string, color?: string, beta?: boolean) => {
+        if (isAdmin) return navLink(href, label, color, beta)
+        if (isManager && perm) return navLink(href, label, color, beta)
         return null
     }
 
@@ -81,7 +85,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         <div className="min-h-screen min-h-[100dvh] bg-gray-100 flex flex-col lg:flex-row">
             {/* Mobile Header */}
             <div className="lg:hidden bg-brand text-white p-4 flex justify-between items-center shrink-0">
-                <div className="text-xl font-bold">{company.name || 'Admin Portal'}</div>
+                <div className="text-xl font-bold">FixUp{company.name ? <span className="block text-xs font-medium opacity-80">{company.name}</span> : null}</div>
                 <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2 bg-black/20 hover:bg-black/30 rounded font-medium text-sm">
                     {isSidebarOpen ? 'Close Menu' : 'Menu'}
                 </button>
@@ -105,48 +109,49 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
             >
                 <div className="hidden lg:block p-4 text-xl font-bold border-b border-white/10">
                     <div className="flex items-center gap-2">
-                        {company.logo_url && <img src={company.logo_url} alt="Logo" className="w-8 h-8 object-contain rounded" />}
-                        {company.name || 'Admin Portal'}
+                        {company.logo_url && <img src={company.logo_url} alt="" className="w-8 h-8 object-contain rounded" />}
+                        <span>FixUp{company.name ? <span className="block text-xs font-medium text-gray-400">{company.name}</span> : null}</span>
                     </div>
                 </div>
                 <nav className="p-3 space-y-1">
                     {isAdmin && navLink('/admin/dashboard', '🏠 Dashboard')}
 
-                    <div className="pt-2 pb-1 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Operations</div>
+                    <div className="pt-2 pb-1 px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider">Operations</div>
                     {navLink('/admin/todays-reports', "📅 Today's Reports", 'text-yellow-400')}
                     {mp(managerPerms.reports.monthly, '/admin/monthly-report', '📆 Monthly Report', 'text-yellow-300')}
                     {navLink('/admin/reports', '📊 All Reports')}
 
                     {isManagerOrAdmin && (
                         <>
-                            <div className="pt-2 pb-1 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Management</div>
+                            <div className="pt-2 pb-1 px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider">Management</div>
                             {mp(managerPerms.stores.view, '/admin/stores', '🏪 Stores')}
                             {isAdmin && navLink('/admin/categories', '🏷️ Categories')}
                             {isAdmin && navLink('/admin/inventory', '📦 Inventory')}
                             {mp(managerPerms.users.view, '/admin/users', '👥 Users')}
                             {isAdmin && navLink('/admin/work-hours', '⏱️ Work Hours', 'text-blue-400')}
                             {isAdmin && navLink('/admin/time-logs', '⏰ Time Logs', 'text-sky-400')}
-                            {isAdmin && navLink('/admin/payroll', '💰 Payroll', 'text-green-400')}
-                            {isAdmin && navLink('/admin/payroll/tax-export', '🧮 Tax Exports', 'text-emerald-500 pl-10 text-sm')}
+                            {isAdmin && navLink('/admin/payroll', '💰 Payroll', 'text-green-400', true)}
+                            {isAdmin && navLink('/admin/payroll/tax-export', '🧮 Tax Exports', 'text-emerald-400 pl-10 text-sm', true)}
                             {isAdmin && navLink('/admin/sales', '📊 Sales Analytics', 'text-indigo-400')}
                             {mp(managerPerms.expenses.view, '/admin/expenses', '🧾 Expenses', 'text-red-400')}
                             {isAdmin && navLink('/admin/anomalies', '🤖 Anomalies', 'text-purple-400')}
                             {isAdmin && navLink('/admin/reconciliation', '⚖️ Reconciliation', 'text-orange-400')}
-                            {mp(managerPerms.schedule.view, '/admin/schedule', '📅 Shift Schedule', 'text-violet-400')}
+                            {mp(managerPerms.schedule.view, '/admin/schedule', '📅 Shift Schedule', 'text-violet-400', true)}
                             {isAdmin && navLink('/admin/analytics', '📈 Analytics')}
                         </>
                     )}
 
-                    <div className="pt-2 pb-1 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">System</div>
+                    <div className="pt-2 pb-1 px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider">System</div>
 
                     {/* Notifications link with badge */}
                     <Link
                         href="/admin/notifications"
+                        aria-label={unreadCount > 0 ? `Notifications (Beta), ${unreadCount} unread` : 'Notifications (Beta)'}
                         onClick={() => setIsSidebarOpen(false)}
                         className={`flex items-center justify-between py-2 px-4 rounded transition text-sm font-medium
                             ${pathname === '/admin/notifications' ? 'bg-brand text-white' : 'hover:bg-gray-800 text-gray-200'}`}
                     >
-                        <span>🔔 Notifications</span>
+                        <span>🔔 Notifications <span className="ml-1 rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300 border border-amber-400/40">Beta</span></span>
                         {unreadCount > 0 && (
                             <span className="bg-red-500 text-white text-xs font-bold rounded-full px-1.5 py-0.5 min-w-[20px] text-center">
                                 {unreadCount > 99 ? '99+' : unreadCount}
@@ -165,10 +170,10 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
             {/* Main content */}
             <div className="flex-1 flex flex-col min-w-0">
                 <header className="bg-white shadow px-4 sm:px-6 py-3 flex flex-wrap gap-4 justify-between items-center shrink-0">
-                    <h1 className="text-lg font-semibold text-gray-800">{company.name ? `${company.name} Workspace` : 'Admin Portal'}</h1>
+                    <h1 className="text-lg font-semibold text-gray-800">{company.name ? `${company.name} Workspace` : 'FixUp Admin'}</h1>
                     <div className="flex items-center gap-3">
                         {/* Bell icon */}
-                        <Link href="/admin/notifications" className="relative text-gray-500 hover:text-indigo-600 transition p-1.5 rounded-lg hover:bg-indigo-50">
+                        <Link href="/admin/notifications" aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'} className="relative text-gray-600 hover:text-indigo-600 transition p-1.5 rounded-lg hover:bg-indigo-50">
                             <BellIcon />
                             {unreadCount > 0 && (
                                 <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-black rounded-full w-4 h-4 flex items-center justify-center">
@@ -176,7 +181,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                                 </span>
                             )}
                         </Link>
-                        <span className="text-sm text-gray-500 hidden sm:block">{session?.user?.name}</span>
+                        <span className="text-sm text-gray-600 hidden sm:block">{session?.user?.name}</span>
                         <button
                             onClick={() => signOut()}
                             className="text-sm bg-red-500 hover:bg-red-600 text-white py-1 px-3 rounded transition"

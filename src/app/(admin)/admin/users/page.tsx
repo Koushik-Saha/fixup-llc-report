@@ -8,6 +8,7 @@ import { Pagination } from "@/components/Pagination"
 import { ConfirmModal } from "@/components/ConfirmModal"
 import { InfoModal } from "@/components/InfoModal"
 import toast from "react-hot-toast"
+import { formatMoney } from "@/lib/money"
 
 function UsersPage() {
     const router = useRouter()
@@ -182,14 +183,14 @@ function UsersPage() {
                                         <tr key={user.id}>
                                             <td className="px-6 py-4 whitespace-nowrap">{user.name}</td>
                                             <td className="px-6 py-4 whitespace-nowrap max-w-[200px] truncate" title={user.email}>{user.email}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap">${Number(user.base_salary || 0).toFixed(2)}<span className="text-gray-500 text-xs ml-1">{user.pay_type === 'HOURLY' ? '/hr' : '/mo'}</span></td>
+                                            <td className="px-6 py-4 whitespace-nowrap">{formatMoney(Number(user.base_salary || 0))}<span className="text-gray-500 text-xs ml-1">{user.pay_type === 'HOURLY' ? '/hr' : '/mo'}</span></td>
                                             <td className="px-6 py-4 whitespace-nowrap">{user.role}</td>
                                             <td className="px-6 py-4">
                                                 <div className="text-sm text-gray-500 flex flex-wrap items-center gap-1">
                                                     {user.storeMembers?.length > 0 ? (
                                                         <><span>{user.storeMembers.slice(0, 2).map((m: any) => m.store.name).join(', ')}</span>
                                                         {user.storeMembers.length > 2 && <button onClick={() => openStoreDetails(user)} className="text-blue-600 hover:text-blue-800 hover:underline text-xs font-medium ml-1 cursor-pointer">+ {user.storeMembers.length - 2} more</button>}</>
-                                                    ) : <span className="text-gray-400 italic text-sm">Unassigned</span>}
+                                                    ) : <span className="text-gray-600 italic text-sm">Unassigned</span>}
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap">

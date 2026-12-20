@@ -5,6 +5,7 @@ import dayjs from "dayjs"
 import weekday from "dayjs/plugin/weekday"
 import isoWeek from "dayjs/plugin/isoWeek"
 import toast from "react-hot-toast"
+import { BetaBadge, BetaNotice } from "@/components/ui-helpers"
 
 dayjs.extend(weekday)
 dayjs.extend(isoWeek)
@@ -168,10 +169,15 @@ function AdminScheduleContent() {
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900">📅 Shift Scheduling</h1>
+                    <h1 className="text-2xl font-bold text-gray-900">📅 Shift Scheduling<BetaBadge /></h1>
                     <p className="text-sm text-gray-500 mt-0.5">Assign and manage weekly staff shifts</p>
                 </div>
             </div>
+
+            <BetaNotice>
+                Shifts entered here are for planning only — staff are not notified automatically, and an empty week
+                means no shifts were entered, not that nobody is working. Confirm the schedule with your team directly.
+            </BetaNotice>
 
             {/* Controls */}
             <div className="bg-white rounded-xl shadow p-4 flex flex-wrap gap-4 items-end">
@@ -187,13 +193,13 @@ function AdminScheduleContent() {
                     </select>
                 </div>
                 <div className="flex items-center gap-2">
-                    <button onClick={prevWeek} className="p-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-600">◀</button>
+                    <button onClick={prevWeek} aria-label="Previous week" className="p-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-600">◀</button>
                     <div className="text-center min-w-[160px]">
                         <p className="text-sm font-bold text-gray-900">
                             {dayjs(weekStart).format('MMM D')} – {dayjs(weekStart).add(6, 'day').format('MMM D, YYYY')}
                         </p>
                     </div>
-                    <button onClick={nextWeek} className="p-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-600">▶</button>
+                    <button onClick={nextWeek} aria-label="Next week" className="p-2 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-600">▶</button>
                 </div>
                 <button onClick={thisWeek} className="text-sm font-medium text-indigo-600 hover:text-indigo-800 border border-indigo-200 bg-indigo-50 px-3 py-2 rounded-lg transition">
                     This Week
@@ -213,15 +219,15 @@ function AdminScheduleContent() {
 
             {/* Calendar Grid */}
             {!storeId ? (
-                <div className="bg-white rounded-xl shadow p-10 text-center text-gray-400">Select a store to view the schedule.</div>
+                <div className="bg-white rounded-xl shadow p-10 text-center text-gray-600">Select a store to view the schedule.</div>
             ) : loading ? (
-                <div className="bg-white rounded-xl shadow p-10 text-center text-gray-400 animate-pulse">Loading schedule...</div>
+                <div className="bg-white rounded-xl shadow p-10 text-center text-gray-600 animate-pulse">Loading schedule...</div>
             ) : members.length === 0 ? (
-                <div className="bg-white rounded-xl shadow p-10 text-center text-gray-400">No active staff assigned to this store.</div>
+                <div className="bg-white rounded-xl shadow p-10 text-center text-gray-600">No active staff assigned to this store, so no schedule can be shown.</div>
             ) : (
                 <div className="bg-white rounded-xl shadow overflow-hidden">
                     <div className="overflow-x-auto">
-                        <table className="min-w-full border-collapse">
+                        <table className="table-sticky-first min-w-[980px] w-full border-collapse">
                             <thead>
                                 <tr className="bg-gray-50 border-b border-gray-200">
                                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider w-36 sticky left-0 bg-gray-50 z-10">
@@ -248,7 +254,7 @@ function AdminScheduleContent() {
                                         <tr key={m.user.id} className="hover:bg-gray-50/50">
                                             <td className="px-4 py-3 sticky left-0 bg-white z-10 border-r border-gray-100">
                                                 <p className="text-sm font-semibold text-gray-900 leading-tight">{m.user.name}</p>
-                                                <p className="text-xs text-gray-400">{m.user.role}</p>
+                                                <p className="text-xs text-gray-600">{m.user.role}</p>
                                             </td>
                                             {weekDays.map((d, i) => {
                                                 const ds = d.format('YYYY-MM-DD')
@@ -266,7 +272,7 @@ function AdminScheduleContent() {
                                                                 </div>
                                                             ))
                                                         ) : (
-                                                            <div className="h-10 flex items-center justify-center text-gray-200 hover:text-gray-400 text-lg">+</div>
+                                                            <button type="button" aria-label={`Add shift for ${m.user.name} on ${dayjs(ds).format('dddd, MMMM D')}`} className="h-10 w-full flex items-center justify-center text-gray-600 hover:text-gray-600 text-lg">+</button>
                                                         )}
                                                     </td>
                                                 )
@@ -320,11 +326,11 @@ function AdminScheduleContent() {
                                 <h2 className="text-lg font-bold text-gray-900">
                                     {modal.shiftId ? 'Edit Shift' : 'Assign Shift'}
                                 </h2>
-                                <p className="text-sm text-gray-400 mt-0.5">
+                                <p className="text-sm text-gray-600 mt-0.5">
                                     {members.find(m => m.user.id === modal.userId)?.user.name} · {dayjs(modal.dateStr).format('ddd, M/D/YYYY')}
                                 </p>
                             </div>
-                            <button onClick={() => setModal(null)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">×</button>
+                            <button onClick={() => setModal(null)} aria-label="Close shift dialog" className="text-gray-600 hover:text-gray-800 text-xl font-bold">×</button>
                         </div>
 
                         <div className="space-y-4">
@@ -386,7 +392,7 @@ function AdminScheduleContent() {
 
 export default function AdminSchedulePage() {
     return (
-        <Suspense fallback={<div className="p-10 text-center text-gray-400 animate-pulse">Loading...</div>}>
+        <Suspense fallback={<div className="p-10 text-center text-gray-600 animate-pulse">Loading...</div>}>
             <AdminScheduleContent />
         </Suspense>
     )

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
+import { BetaBadge, BetaNotice } from "@/components/ui-helpers"
 
 dayjs.extend(utc)
 
@@ -49,9 +50,14 @@ export default function StaffSchedulePage() {
     return (
         <div className="space-y-5">
             <div>
-                <h1 className="text-2xl font-bold text-gray-900">My Schedule</h1>
-                <p className="text-sm text-gray-400 mt-0.5">Your upcoming shifts for the next 2 weeks</p>
+                <h1 className="text-2xl font-bold text-gray-900">My Schedule<BetaBadge /></h1>
+                <p className="text-sm text-gray-600 mt-0.5">Your upcoming shifts for the next 2 weeks</p>
             </div>
+
+            <BetaNotice>
+                This schedule is entered manually by your manager and may be incomplete or out of date.
+                If it looks empty or wrong, confirm your shifts with your manager directly.
+            </BetaNotice>
 
             {/* Next shift banner */}
             {nextShift ? (
@@ -62,7 +68,7 @@ export default function StaffSchedulePage() {
                     {nextShift.notes && <p className="text-indigo-200 text-xs mt-2 italic">{nextShift.notes}</p>}
                 </div>
             ) : (
-                <div className="bg-gray-50 rounded-2xl p-5 text-center text-gray-400 border border-gray-200">
+                <div className="bg-gray-50 rounded-2xl p-5 text-center text-gray-600 border border-gray-200">
                     <p className="text-3xl mb-2">📭</p>
                     <p className="font-semibold">No upcoming shifts scheduled</p>
                     <p className="text-sm mt-1">Check back later or contact your manager.</p>
@@ -73,11 +79,11 @@ export default function StaffSchedulePage() {
             {shifts.length > 0 && (
                 <div className="grid grid-cols-2 gap-3">
                     <div className="bg-white rounded-2xl shadow-sm p-4 border-t-4 border-indigo-400">
-                        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Upcoming Shifts</p>
+                        <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Upcoming Shifts</p>
                         <p className="text-2xl font-black text-gray-900 mt-1">{shifts.length}</p>
                     </div>
                     <div className="bg-white rounded-2xl shadow-sm p-4 border-t-4 border-violet-400">
-                        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Total Hours</p>
+                        <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Total Hours</p>
                         <p className="text-2xl font-black text-gray-900 mt-1">{totalHours.toFixed(1)}h</p>
                     </div>
                 </div>
@@ -99,11 +105,11 @@ export default function StaffSchedulePage() {
                                             {dayjs.utc(s.shift_date).format('ddd, M/D/YYYY')}
                                             {isToday && <span className="text-xs bg-indigo-600 text-white px-2 py-0.5 rounded-full font-semibold">Today</span>}
                                         </p>
-                                        {s.notes && <p className="text-xs text-gray-400 mt-0.5 italic">{s.notes}</p>}
+                                        {s.notes && <p className="text-xs text-gray-600 mt-0.5 italic">{s.notes}</p>}
                                     </div>
                                     <div className="text-right flex-shrink-0">
                                         <p className="text-sm font-bold text-gray-900">{s.start_time} – {s.end_time}</p>
-                                        <p className="text-xs text-gray-400">{hours.toFixed(1)} hrs</p>
+                                        <p className="text-xs text-gray-600">{hours.toFixed(1)} hrs</p>
                                     </div>
                                 </div>
                             )

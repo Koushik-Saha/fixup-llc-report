@@ -3,6 +3,7 @@ import { useEffect, useState, use } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import toast from "react-hot-toast"
+import { formatMoney } from "@/lib/money"
 
 function formatTimeForInput(timeStr: string | null | undefined): string {
     if (!timeStr) return ""
@@ -48,9 +49,10 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
     const [timeIn, setTimeIn] = useState("")
     const [timeOut, setTimeOut] = useState("")
     const [notes, setNotes] = useState("")
+    const [editReason, setEditReason] = useState("")
     const [existingImages, setExistingImages] = useState<any[]>([])
     const [files, setFiles] = useState<File[]>([])
-    const [saleItems, setSaleItems] = useState<{ category: string, description: string, quantity: number, unit_price: number | '' }[]>([])
+    const [saleItems, setSaleItems] = useState<{ category: string, description: string, quantity: number, unit_price: number | string }[]>([])
     const [storeId, setStoreId] = useState("")
     const [availableUsers, setAvailableUsers] = useState<any[]>([])
     const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([])
@@ -62,10 +64,11 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
             .then(data => {
                 if (data.error) setError(data.error)
                 else {
-                    setCash(data.cash_amount)
-                    setCard(data.card_amount)
-                    setExpenses(data.expenses_amount || 0)
-                    setPayouts(data.payouts_amount || 0)
+                    // 2-decimal strings: never show float artifacts like 57.869998931884766
+                    setCash(Number(data.cash_amount || 0).toFixed(2))
+                    setCard(Number(data.card_amount || 0).toFixed(2))
+                    setExpenses(Number(data.expenses_amount || 0).toFixed(2))
+                    setPayouts(Number(data.payouts_amount || 0).toFixed(2))
                     setTimeIn(formatTimeForInput(data.time_in))
                     setTimeOut(formatTimeForInput(data.time_out))
                     setNotes(data.notes || "")
@@ -75,7 +78,7 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
                         setSelectedStaffIds(data.assignees.map((a: any) => a.id))
                     }
                     if (data.sale_items && data.sale_items.length > 0) {
-                        setSaleItems(data.sale_items)
+                        setSaleItems(data.sale_items.map((i: any) => ({ ...i, unit_price: Number(i.unit_price || 0).toFixed(2) })))
                     }
                 }
                 setLoading(false)
@@ -153,6 +156,7 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
                     time_in: timeIn,
                     time_out: timeOut,
                     notes,
+                    edit_reason: editReason,
                     keptImageIds,
                     newImageUrls,
                     sale_items: saleItems.filter(i => i.description.trim() !== "" && i.unit_price !== ""),
@@ -178,7 +182,7 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
             <div className="flex justify-between items-center mb-6">
                 <h1 className="text-2xl font-bold text-gray-900">Admin Edit Capability</h1>
                 <span className="text-sm font-medium text-purple-600 bg-purple-50 px-3 py-1 rounded-full border border-purple-100">
-                    Unlimited Edits
+                    Audited Edits
                 </span>
             </div>
 
@@ -263,13 +267,13 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
                         <div className="flex justify-between items-center text-sm">
                             <span className="text-gray-700 font-medium">Net Cash:</span>
                             <span className="font-semibold text-gray-900">
-                                ${(Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0)).toFixed(2)}
+                                {formatMoney((Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0)))}
                             </span>
                         </div>
                         <div className="flex justify-between items-center pt-2 border-t border-gray-200">
                             <span className="text-gray-700 font-bold">New Final Total:</span>
                             <span className="text-xl font-bold text-gray-900">
-                                ${(Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0) + Number(card || 0)).toFixed(2)}
+                                {formatMoney((Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0) + Number(card || 0)))}
                             </span>
                         </div>
                     </div>
@@ -281,7 +285,7 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
                         {/* Currently assigned — shown as removable pills */}
                         <div className="flex flex-wrap gap-2 mb-3 min-h-[38px]">
                             {selectedStaffIds.length === 0 ? (
-                                <p className="text-sm text-gray-400 italic">No personnel assigned yet.</p>
+                                <p className="text-sm text-gray-600 italic">No personnel assigned yet.</p>
                             ) : (
                                 selectedStaffIds.map(uid => {
                                     const u = availableUsers.find((x: any) => x.id === uid)
@@ -289,11 +293,12 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
                                     return (
                                         <span key={uid} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium bg-indigo-50 text-indigo-800 border border-indigo-200">
                                             {u.name}
-                                            <span className="text-indigo-400 text-xs">({u.role})</span>
+                                            <span className="text-indigo-700 text-xs">({u.role})</span>
                                             <button
                                                 type="button"
                                                 onClick={() => setSelectedStaffIds(prev => prev.filter(id => id !== uid))}
-                                                className="ml-1 text-indigo-400 hover:text-red-500 font-bold leading-none transition-colors"
+                                                className="ml-1 text-indigo-600 hover:text-red-600 font-bold leading-none transition-colors"
+                                                aria-label={`Remove ${u.name} from personnel`}
                                                 title="Remove"
                                             >×</button>
                                         </span>
@@ -326,7 +331,7 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
                                 </select>
                             </div>
                         )}
-                        <p className="text-xs text-gray-400 mt-2">Click × to remove. Use the dropdown to add more personnel.</p>
+                        <p className="text-xs text-gray-600 mt-2">Click × to remove. Use the dropdown to add more personnel.</p>
                     </div>
 
                     {/* ITEM SALES SECTION */}
@@ -352,7 +357,7 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
                                         <input type="text" placeholder="Description (e.g. iPhone 13 Screen)" className="px-2 py-1.5 border border-gray-300 rounded text-sm flex-1 w-full focus:ring-purple-500 focus:border-purple-500" value={item.description} onChange={e => { const newItems = [...saleItems]; newItems[index].description = e.target.value; setSaleItems(newItems) }} />
                                         <input type="number" min="1" placeholder="Qty" className="px-2 py-1.5 border border-gray-300 rounded text-sm w-20 focus:ring-purple-500 focus:border-purple-500" value={item.quantity} onChange={e => { const newItems = [...saleItems]; newItems[index].quantity = Number(e.target.value); setSaleItems(newItems) }} />
                                         <input type="number" min="0" step="0.01" placeholder="Price ($)" className="px-2 py-1.5 border border-gray-300 rounded text-sm w-28 focus:ring-purple-500 focus:border-purple-500" value={item.unit_price} onChange={e => { const newItems = [...saleItems]; newItems[index].unit_price = e.target.value === '' ? '' : Number(e.target.value); setSaleItems(newItems) }} />
-                                        <button type="button" onClick={() => setSaleItems(saleItems.filter((_, i) => i !== index))} className="text-red-500 hover:text-red-700 p-1 font-bold shrink-0">✕</button>
+                                        <button type="button" aria-label={`Remove sale item ${index + 1}`} onClick={() => setSaleItems(saleItems.filter((_, i) => i !== index))} className="text-red-600 hover:text-red-800 p-1 font-bold shrink-0">✕</button>
                                     </div>
                                 ))}
                             </div>
@@ -405,7 +410,18 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-gray-700">Notes / Reason for Admin Edit</label>
+                        <label className="block text-sm font-medium text-gray-700">Edit reason (required for Verified or locked-period reports)</label>
+                        <input
+                            type="text"
+                            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                            value={editReason}
+                            onChange={(e) => setEditReason(e.target.value)}
+                            placeholder="Why is this report being changed? Recorded in the audit log."
+                        />
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700">Notes</label>
                         <textarea
                             rows={3}
                             className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
@@ -426,7 +442,7 @@ export default function AdminEditReportPage({ params }: { params: Promise<{ id: 
                             disabled={submitting}
                             className="flex-1 py-3 px-4 border border-transparent rounded-md shadow-sm text-white bg-purple-600 hover:bg-purple-700 font-medium disabled:opacity-50"
                         >
-                            {submitting ? 'Saving...' : 'Force Admin Save'}
+                            {submitting ? 'Saving...' : 'Save Admin Edit'}
                         </button>
                     </div>
                 </form>

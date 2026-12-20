@@ -11,7 +11,10 @@ import timezone from 'dayjs/plugin/timezone'
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = 'America/Los_Angeles'
+import { parseMoney, fromCents, toCents } from '@/lib/money'
+import { DEFAULT_TIMEZONE, todayStr } from '@/lib/time'
+
+const TIMEZONE = DEFAULT_TIMEZONE
 
 export const dynamic = 'force-dynamic'
 
@@ -30,10 +33,10 @@ export async function POST(req: Request) {
 
     // Tenancy Check
     const targetStore = await prisma.store.findFirst({
-        where: { id: store_id, company_id: session.user.companyId }
+        where: { id: store_id, company_id: session.user.companyId, status: 'Active' }
     })
     if (!targetStore) {
-        return NextResponse.json({ error: 'Store not found or unauthorized' }, { status: 404 })
+        return NextResponse.json({ error: 'Store not found, inactive, or unauthorized' }, { status: 404 })
     }
 
     if (!staff_ids || !Array.isArray(staff_ids) || staff_ids.length === 0) {
@@ -79,10 +82,19 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Cash and Card amounts are required' }, { status: 400 })
     }
 
-    const netCash = Number(cash_amount) - (Number(expenses_amount) || 0) - (Number(payouts_amount) || 0)
-    const total = Number(cash_amount) + Number(card_amount)
+    // Cent-rounded amounts; total_amount = GROSS revenue (cash + card),
+    // the shared definition in lib/metrics.
+    const cash = parseMoney(cash_amount)
+    const card = parseMoney(card_amount)
+    const expenses = expenses_amount === undefined ? 0 : parseMoney(expenses_amount)
+    const payouts = payouts_amount === undefined ? 0 : parseMoney(payouts_amount)
+    if (cash === null || card === null || expenses === null || payouts === null
+        || cash < 0 || card < 0 || expenses < 0 || payouts < 0) {
+        return NextResponse.json({ error: 'Amounts must be valid non-negative numbers.' }, { status: 400 })
+    }
+    const total = fromCents(toCents(cash) + toCents(card))
 
-    const targetDateStr = report_date ? String(report_date).split('T')[0] : dayjs().tz(TIMEZONE).format('YYYY-MM-DD')
+    const targetDateStr = report_date ? String(report_date).split('T')[0] : todayStr(targetStore)
     const dateString = targetDateStr
     const reportDateObj = new Date(`${targetDateStr}T00:00:00`)
 
@@ -113,10 +125,10 @@ export async function POST(req: Request) {
                     assignees: {
                         connect: staff_ids.map((id: string) => ({ id }))
                     },
-                    cash_amount: Number(cash_amount),
-                    card_amount: Number(card_amount),
-                    expenses_amount: Number(expenses_amount) || 0,
-                    payouts_amount: Number(payouts_amount) || 0,
+                    cash_amount: cash,
+                    card_amount: card,
+                    expenses_amount: expenses,
+                    payouts_amount: payouts,
                     total_amount: total,
                     time_in: time_in || null,
                     time_out: time_out || null,
@@ -127,7 +139,7 @@ export async function POST(req: Request) {
                             category: item.category,
                             description: item.description,
                             quantity: Number(item.quantity) || 1,
-                            unit_price: Number(item.unit_price) || 0
+                            unit_price: Math.max(0, parseMoney(item.unit_price) ?? 0)
                         }))
                     } : undefined
                 }

@@ -6,6 +6,7 @@ import toast from "react-hot-toast"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -210,11 +211,11 @@ export default function NewCategoryReportPage() {
                 <div className="bg-blue-50 p-4 rounded-lg border border-blue-100 space-y-2">
                     <div className="flex justify-between items-center text-sm font-semibold text-gray-700">
                         <span>Net Cash (Cash - Exp - Payouts)</span>
-                        <span>${netCash.toFixed(2)}</span>
+                        <span>{formatMoney(netCash)}</span>
                     </div>
                     <div className="flex justify-between items-center text-xl font-bold">
                         <span className="text-blue-900">Total Revenue</span>
-                        <span className="text-blue-700">${total.toFixed(2)}</span>
+                        <span className="text-blue-700">{formatMoney(total)}</span>
                     </div>
                 </div>
 

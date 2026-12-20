@@ -3,6 +3,7 @@ import { useEffect, useState, use } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import toast from "react-hot-toast"
+import { formatMoney } from "@/lib/money"
 
 export default function StaffEditReportPage({ params }: { params: Promise<{ id: string }> }) {
     const router = useRouter()
@@ -42,10 +43,11 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                     toast.error("Maximum edit limit reached.")
                     setError("You have reached the maximum edit limit (2) for this report.")
                 } else {
-                    setCash(data.cash_amount.toString())
-                    setCard(data.card_amount.toString())
-                    setExpenses(data.expenses_amount.toString())
-                    setPayouts(data.payouts_amount.toString())
+                    // 2-decimal strings: never show float artifacts like 57.869998931884766
+                    setCash(Number(data.cash_amount || 0).toFixed(2))
+                    setCard(Number(data.card_amount || 0).toFixed(2))
+                    setExpenses(Number(data.expenses_amount || 0).toFixed(2))
+                    setPayouts(Number(data.payouts_amount || 0).toFixed(2))
 
                     // Format the time strings for the input fields
                     if (data.time_in) {
@@ -61,7 +63,7 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                     setEditCount(data.staff_edit_count)
                     if (data.sale_items) {
                         setSaleItems(data.sale_items.map((i: any) => ({
-                            category: i.category, description: i.description, quantity: i.quantity, unit_price: i.unit_price
+                            category: i.category, description: i.description, quantity: i.quantity, unit_price: Number(i.unit_price || 0).toFixed(2)
                         })))
                     }
                     if (data.inventory_usages) {
@@ -234,13 +236,13 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                         <div className="flex justify-between items-center text-sm">
                             <span className="text-gray-700 font-medium">Net Cash:</span>
                             <span className="font-semibold text-gray-900">
-                                ${(Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0)).toFixed(2)}
+                                {formatMoney((Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0)))}
                             </span>
                         </div>
                         <div className="flex justify-between items-center pt-2 border-t border-gray-200">
                             <span className="text-gray-700 font-bold">New Final Total:</span>
                             <span className="text-xl font-bold text-gray-900">
-                                ${(Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0) + Number(card || 0)).toFixed(2)}
+                                {formatMoney((Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0) + Number(card || 0)))}
                             </span>
                         </div>
                     </div>
@@ -268,7 +270,7 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                                         <input type="text" placeholder="Description (e.g. iPhone 13 Screen)" className="px-2 py-1.5 border border-gray-300 rounded text-sm flex-1 w-full" value={item.description} onChange={e => { const newItems = [...saleItems]; newItems[index].description = e.target.value; setSaleItems(newItems) }} />
                                         <input type="number" min="1" placeholder="Qty" className="px-2 py-1.5 border border-gray-300 rounded text-sm w-20" value={item.quantity} onChange={e => { const newItems = [...saleItems]; newItems[index].quantity = Number(e.target.value); setSaleItems(newItems) }} />
                                         <input type="number" min="0" step="0.01" placeholder="Price ($)" className="px-2 py-1.5 border border-gray-300 rounded text-sm w-28" value={item.unit_price} onChange={e => { const newItems = [...saleItems]; newItems[index].unit_price = e.target.value === '' ? '' : Number(e.target.value); setSaleItems(newItems) }} />
-                                        <button type="button" onClick={() => setSaleItems(saleItems.filter((_, i) => i !== index))} className="text-red-500 hover:text-red-700 p-1 font-bold shrink-0">✕</button>
+                                        <button type="button" aria-label={`Remove sale item ${index + 1}`} onClick={() => setSaleItems(saleItems.filter((_, i) => i !== index))} className="text-red-600 hover:text-red-800 p-1 font-bold shrink-0">✕</button>
                                     </div>
                                 ))}
                             </div>
@@ -296,7 +298,7 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                                             ))}
                                         </select>
                                         <input type="number" min="1" placeholder="Qty Used" className="px-2 py-1.5 border border-gray-300 rounded text-sm w-24" value={usage.quantity} onChange={e => { const newUsage = [...inventoryUsage]; newUsage[index].quantity = Number(e.target.value); setInventoryUsage(newUsage) }} />
-                                        <button type="button" onClick={() => setInventoryUsage(inventoryUsage.filter((_, i) => i !== index))} className="text-red-500 hover:text-red-700 p-1 font-bold shrink-0">✕</button>
+                                        <button type="button" aria-label={`Remove inventory usage ${index + 1}`} onClick={() => setInventoryUsage(inventoryUsage.filter((_, i) => i !== index))} className="text-red-600 hover:text-red-800 p-1 font-bold shrink-0">✕</button>
                                     </div>
                                 ))}
                             </div>

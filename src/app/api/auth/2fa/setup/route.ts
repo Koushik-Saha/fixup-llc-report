@@ -6,7 +6,7 @@ import { generateSecret, generateURI } from 'otplib'
 import QRCode from 'qrcode'
 import crypto from 'crypto'
 
-const APP_NAME = 'FixItUp'
+const APP_NAME = 'FixUp'
 
 // POST /api/auth/2fa/setup — generate secret + QR code
 export async function POST() {

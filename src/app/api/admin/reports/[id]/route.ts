@@ -6,6 +6,8 @@ import { sendIrregularEditAlert } from '@/lib/email'
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { evaluateReportForAnomalies } from '@/lib/anomaly-engine'
+import { parseMoney, roundCents, fromCents, toCents } from '@/lib/money'
+import { storeTimezone, todayStr } from '@/lib/time'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,6 +83,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     const body = await req.json()
     const { status, cash_amount, card_amount, expenses_amount, payouts_amount, time_in, time_out, notes, keptImageIds, newImageUrls, sale_items, inventory_usage, staff_ids } = body
+    const editReason = typeof (body.edit_reason ?? body.editReason ?? body.reason) === 'string'
+        ? (body.edit_reason ?? body.editReason ?? body.reason).trim() : ''
 
     try {
         const existingReport = await prisma.dailyReport.findFirst({
@@ -96,10 +100,58 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             if (!isMember) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 })
         }
 
-        if (cash_amount !== undefined && card_amount !== undefined) {
-            // Admin is editing the actual amounts and images
-            const netCash = Number(cash_amount) - (Number(expenses_amount) || 0) - (Number(payouts_amount) || 0)
-            const total = Number(cash_amount) + Number(card_amount)
+        // ── Verified-edit guardrails (TRUST) ────────────────────────────────
+        // Amount edits to a Verified report, and any status change away from
+        // Verified, require an edit_reason (recorded in EditLog/SystemLog).
+        // Period lock: amount edits to a report from before the current
+        // month (store timezone) are locked — Managers cannot edit them at
+        // all; Admins may override only with an edit_reason. Status-only
+        // verify/correction-request of an unverified old report stays open
+        // so late verification and the staff correction flow are not broken
+        // (staff themselves can only edit current-month reports).
+        const isAmountEdit = cash_amount !== undefined && card_amount !== undefined
+        const isVerified = existingReport.status === 'Verified'
+        const reportMonth = existingReport.report_date.toISOString().slice(0, 7)
+        const currentMonth = todayStr(existingReport.store).slice(0, 7)
+        const periodLocked = reportMonth < currentMonth
+        const statusChangeFromVerified = !isAmountEdit && isVerified && !!status && status !== existingReport.status
+
+        if (isAmountEdit && periodLocked && session.user.role !== 'Admin') {
+            return NextResponse.json({
+                error: 'Period locked: reports from before the current month can only be edited by an Admin with an edit reason.',
+                code: 'PERIOD_LOCKED'
+            }, { status: 403 })
+        }
+        if (statusChangeFromVerified && periodLocked && session.user.role !== 'Admin') {
+            return NextResponse.json({
+                error: 'Period locked: a Verified report from before the current month can only be changed by an Admin with an edit reason.',
+                code: 'PERIOD_LOCKED'
+            }, { status: 403 })
+        }
+        const reasonRequired =
+            (isAmountEdit && (isVerified || periodLocked)) || statusChangeFromVerified
+        if (reasonRequired && !editReason) {
+            return NextResponse.json({
+                error: isVerified
+                    ? 'edit_reason is required when editing a Verified report.'
+                    : 'edit_reason is required to override the period lock for a report from before the current month.',
+                code: 'EDIT_REASON_REQUIRED'
+            }, { status: 400 })
+        }
+
+        if (isAmountEdit) {
+            // Admin is editing the actual amounts and images.
+            // Cent-rounded via lib/money; total_amount = GROSS revenue
+            // (cash + card), the shared definition in lib/metrics.
+            const cash = parseMoney(cash_amount)
+            const card = parseMoney(card_amount)
+            const expenses = expenses_amount === undefined ? 0 : parseMoney(expenses_amount)
+            const payouts = payouts_amount === undefined ? 0 : parseMoney(payouts_amount)
+            if (cash === null || card === null || expenses === null || payouts === null
+                || cash < 0 || card < 0 || expenses < 0 || payouts < 0) {
+                return NextResponse.json({ error: 'Amounts must be valid non-negative numbers.' }, { status: 400 })
+            }
+            const total = fromCents(toCents(cash) + toCents(card))
 
             let imagesChanged = false
             const existingImageIds = existingReport.images.map((img: any) => img.id)
@@ -114,15 +166,22 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                 imagesChanged = true
             }
 
+            // Before/after audit payload (EditLog + SystemLog below).
             const changes: any = {
-                cash: { old: Number(existingReport.cash_amount), new: Number(cash_amount) },
-                card: { old: Number(existingReport.card_amount), new: Number(card_amount) },
-                expenses: { old: Number(existingReport.expenses_amount), new: Number(expenses_amount) || 0 },
-                payouts: { old: Number(existingReport.payouts_amount), new: Number(payouts_amount) || 0 },
-                total: { old: Number(existingReport.total_amount), new: total },
+                cash: { old: roundCents(existingReport.cash_amount as any), new: cash },
+                card: { old: roundCents(existingReport.card_amount as any), new: card },
+                expenses: { old: roundCents(existingReport.expenses_amount as any), new: expenses },
+                payouts: { old: roundCents(existingReport.payouts_amount as any), new: payouts },
+                total: { old: roundCents(existingReport.total_amount as any), new: total },
+                status: { old: existingReport.status, new: status || existingReport.status },
                 time_in: { old: (existingReport as any).time_in, new: time_in },
                 time_out: { old: (existingReport as any).time_out, new: time_out },
-                notes: { old: existingReport.notes, new: notes }
+                notes: { old: existingReport.notes, new: notes },
+                edit_reason: editReason || null,
+                was_verified: isVerified,
+                period_locked: periodLocked,
+                period_lock_override: periodLocked && session.user.role === 'Admin',
+                store_timezone: storeTimezone(existingReport.store)
             }
 
             if (imagesChanged) {
@@ -134,10 +193,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                     where: { id },
                     data: {
                         status: status || existingReport.status,
-                        cash_amount: Number(cash_amount),
-                        card_amount: Number(card_amount),
-                        expenses_amount: Number(expenses_amount) || 0,
-                        payouts_amount: Number(payouts_amount) || 0,
+                        cash_amount: cash,
+                        card_amount: card,
+                        expenses_amount: expenses,
+                        payouts_amount: payouts,
                         total_amount: total,
                         time_in: time_in || null,
                         time_out: time_out || null,
@@ -195,7 +254,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                                 category: item.category,
                                 description: item.description,
                                 quantity: Number(item.quantity) || 1,
-                                unit_price: Number(item.unit_price) || 0
+                                unit_price: Math.max(0, parseMoney(item.unit_price) ?? 0)
                             }))
                         })
                     }
@@ -252,20 +311,35 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
             return NextResponse.json(updatedReport)
         } else {
-            // Admin is just updating status (Verify / Correction Requested)
+            // Admin is just updating status (Verify / Correction Requested).
+            // Before/after + edit_reason are audited in EditLog and SystemLog.
+            const statusChanges = {
+                status: { old: existingReport.status, new: status },
+                edit_reason: editReason || null,
+                was_verified: isVerified,
+                period_locked: periodLocked,
+                period_lock_override: periodLocked && session.user.role === 'Admin'
+            }
             const transaction = await prisma.$transaction(async (tx: any) => {
                 const report = await tx.dailyReport.update({
                     where: { id },
                     data: { status }
                 })
 
+                await tx.editLog.create({
+                    data: {
+                        report_id: id,
+                        user_id: session.user.id,
+                        changes: JSON.stringify(statusChanges)
+                    }
+                })
                 await tx.systemLog.create({
                     data: {
                         user_id: session.user.id,
                         action: 'REPORT_STATUS_UPDATE',
                         entity: 'DailyReport',
                         entity_id: id,
-                        details: JSON.stringify({ new_status: status })
+                        details: JSON.stringify(statusChanges)
                     }
                 })
                 return report

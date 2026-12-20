@@ -88,7 +88,12 @@ function StoresPage() {
 
     if (loading) return <div className="p-6 bg-white shadow rounded-lg w-full"><SkeletonRow rows={5} /></div>
 
-    const uniqueStates = Array.from(new Set(stores.map(s => s.state).filter(Boolean))).sort()
+    // Normalise so "CA", "Ca ", and "California" don't appear as duplicate filters.
+    const normalizeState = (v: any) => {
+        const s = String(v || '').trim().toUpperCase()
+        return s === 'CALIFORNIA' ? 'CA' : s
+    }
+    const uniqueStates = Array.from(new Set(stores.map(s => normalizeState(s.state)).filter(Boolean))).sort()
 
     return (
         <div>
@@ -130,8 +135,8 @@ function StoresPage() {
                 </div>
             </div>
 
-            <div className="bg-white shadow rounded-lg overflow-hidden overflow-x-auto">
-                <table className="min-w-full divide-y border-gray-200">
+            <div className="bg-white shadow rounded-lg overflow-x-auto">
+                <table className="table-sticky-edges min-w-[1100px] w-full divide-y border-gray-200">
                     <thead className="bg-gray-50">
                         <tr>
                             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
@@ -149,7 +154,7 @@ function StoresPage() {
                                 const matchesSearch = store.name.toLowerCase().includes(term) || store.city?.toLowerCase().includes(term) || store.zip_code?.toLowerCase().includes(term)
                                 const matchesStatus = statusFilter === "All" || store.status === statusFilter
                                 const matchesUser = userFilter === "All" || store.members?.some((m: any) => m.user_id === userFilter)
-                                const matchesState = stateFilter === "All" || store.state === stateFilter
+                                const matchesState = stateFilter === "All" || normalizeState(store.state) === normalizeState(stateFilter)
                                 
                                 const memCount = store._count?.members || 0
                                 const matchesCapacity = capacityFilter === "All" || 
@@ -168,7 +173,7 @@ function StoresPage() {
                                             <td className="px-6 py-4 whitespace-nowrap">{store.name}</td>
                                             <td className="px-6 py-4 whitespace-nowrap">{store.city}, {store.state}</td>
                                             <td className="px-6 py-4 whitespace-nowrap">
-                                                <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${store.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>{store.status}</span>
+                                                <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${store.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>{store.status === 'Active' ? '✓ Active' : '✕ Inactive'}</span>
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap"><div className="text-sm font-medium text-gray-900">{store._count.members} / {store.max_members}</div></td>
                                             <td className="px-6 py-4">
@@ -176,7 +181,7 @@ function StoresPage() {
                                                     {store.members?.length > 0 ? (
                                                         <><span>{store.members.slice(0, 3).map((m: any) => `${m.user.name}${m.user.role === 'Manager' ? ' (M)' : ''}`).join(', ')}</span>
                                                         {store.members.length > 3 && <button onClick={() => openMembersDetails(store)} className="text-blue-600 hover:text-blue-800 hover:underline text-xs font-medium ml-1 cursor-pointer">+ {store.members.length - 3} more</button>}</>
-                                                    ) : <span className="italic text-gray-400 text-sm">None</span>}
+                                                    ) : <span className="italic text-gray-600 text-sm">None</span>}
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-4">

@@ -20,6 +20,9 @@ export default function AnomaliesDashboard() {
     const [anomalies, setAnomalies] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [statusFilter, setStatusFilter] = useState("Open")
+    const [severityFilter, setSeverityFilter] = useState("All")
+    const [selected, setSelected] = useState<string[]>([])
+    const [bulkWorking, setBulkWorking] = useState(false)
     
     // Pagination
     const [page, setPage] = useState(1)
@@ -38,6 +41,7 @@ export default function AnomaliesDashboard() {
             .then(res => res.json())
             .then(data => {
                 setAnomalies(data.data || [])
+                setSelected([])
                 setPagination(data.pagination || { total: 0, page: 1, totalPages: 1 })
             })
             .catch(() => toast.error("Failed to fetch anomalies"))
@@ -79,8 +83,56 @@ export default function AnomaliesDashboard() {
 
     const getSeverityIcon = (sev: string) => {
         if (sev === 'High') return '🟥 High'
-        if (sev === 'Medium') return '🟨 Med'
+        if (sev === 'Medium') return '🟨 Medium'
         return '🟩 Low'
+    }
+
+    // Severity filter + store/day grouping operate on the loaded page: the API
+    // has no severity/grouping parameters, so counts below are page-scoped
+    // (the pagination total is the full count for the chosen status).
+    const visible = severityFilter === 'All'
+        ? anomalies
+        : anomalies.filter(a => a.severity === severityFilter)
+
+    const groups = (() => {
+        const map = new Map<string, { store: string; day: string; count: number; high: number; open: number }>()
+        for (const a of visible) {
+            const store = a.report?.store?.name || 'Unknown Store'
+            const day = dayjs.utc(a.report?.report_date || a.createdAt).format('ddd, MMM D, YYYY')
+            const key = `${store}|${day}`
+            const g = map.get(key) || { store, day, count: 0, high: 0, open: 0 }
+            g.count++
+            if (a.severity === 'High') g.high++
+            if (a.status === 'Open') g.open++
+            map.set(key, g)
+        }
+        return Array.from(map.values()).sort((x, y) => y.count - x.count || y.high - x.high)
+    })()
+
+    const selectableOpen = visible.filter(a => a.status === 'Open')
+    const toggleSelected = (id: string) =>
+        setSelected(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+
+    // Bulk acknowledge = Open -> Investigating via the existing per-item PATCH.
+    // There is no snooze status in the API, so this is the honest equivalent.
+    const bulkAcknowledge = async () => {
+        if (selected.length === 0 || bulkWorking) return
+        setBulkWorking(true)
+        let ok = 0
+        for (const id of selected) {
+            try {
+                const res = await fetch(`/api/admin/anomalies/${id}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ status: 'Investigating' })
+                })
+                if (res.ok) ok++
+            } catch { /* counted below */ }
+        }
+        setBulkWorking(false)
+        if (ok > 0) toast.success(`Acknowledged ${ok} anomal${ok === 1 ? 'y' : 'ies'} (moved to Investigating)`)
+        if (ok < selected.length) toast.error(`${selected.length - ok} could not be updated`)
+        fetchAnomalies()
     }
 
     return (
@@ -88,16 +140,17 @@ export default function AnomaliesDashboard() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center space-y-4 sm:space-y-0">
                 <div>
                     <h2 className="text-2xl font-bold tracking-tight text-gray-900 flex items-center gap-2">
-                        🤖 AI Anomaly Detection
+                        Anomaly Detection
                     </h2>
-                    <p className="text-sm text-gray-500 mt-1">
-                        Automatically flagged reports requiring administrative review.
+                    <p className="text-sm text-gray-600 mt-1">
+                        Rule-based flags on submitted reports requiring administrative review.
+                        {pagination.total > 0 && <> {pagination.total} matching this status in total.</>}
                     </p>
                 </div>
             </div>
 
             {/* Filters */}
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex gap-4">
+            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex flex-wrap gap-4 items-end">
                 <div className="w-full sm:w-64">
                     <label className="block text-xs font-semibold text-gray-600 mb-1 uppercase tracking-wider">Status Filter</label>
                     <select
@@ -112,14 +165,65 @@ export default function AnomaliesDashboard() {
                         <option value="All">All Flags</option>
                     </select>
                 </div>
+                <div className="w-full sm:w-56">
+                    <label htmlFor="anomaly-severity" className="block text-xs font-semibold text-gray-600 mb-1 uppercase tracking-wider">Severity (this page)</label>
+                    <select
+                        id="anomaly-severity"
+                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-purple-500 focus:border-purple-500"
+                        value={severityFilter}
+                        onChange={(e) => setSeverityFilter(e.target.value)}
+                    >
+                        <option value="All">All severities</option>
+                        <option value="High">🟥 High</option>
+                        <option value="Medium">🟨 Medium</option>
+                        <option value="Low">🟩 Low</option>
+                    </select>
+                </div>
+                <div className="flex flex-col gap-1">
+                    <button
+                        type="button"
+                        onClick={bulkAcknowledge}
+                        disabled={selected.length === 0 || bulkWorking}
+                        className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed hover:bg-blue-700 transition"
+                    >
+                        {bulkWorking ? 'Acknowledging…' : `Acknowledge selected (${selected.length})`}
+                    </button>
+                    <span className="text-xs text-gray-600">Snooze isn&apos;t available yet — acknowledge moves Open → Investigating.</span>
+                </div>
             </div>
+
+            {/* Store/day digest for the loaded page */}
+            {!loading && groups.length > 0 && (
+                <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+                    <h3 className="text-sm font-bold text-gray-800">Grouped by store &amp; day <span className="font-medium text-gray-600">(this page: {visible.length} of {pagination.total} total)</span></h3>
+                    <ul className="mt-2 flex flex-wrap gap-2">
+                        {groups.map(g => (
+                            <li key={`${g.store}|${g.day}`} className="rounded-full bg-purple-50 border border-purple-100 px-3 py-1 text-xs font-medium text-purple-900">
+                                {g.store} · {g.day}: <strong>{g.count} anomal{g.count === 1 ? 'y' : 'ies'}</strong>
+                                {g.high > 0 && <> · 🟥 {g.high} High</>}
+                                {g.open > 0 && <> · {g.open} Open</>}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
 
             {/* Inbox */}
             <div className="bg-white shadow-sm border border-gray-100 rounded-xl overflow-hidden">
                 <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-gray-200">
+                    <table className="table-sticky-edges min-w-[1050px] w-full divide-y divide-gray-200">
                         <thead className="bg-gray-50">
                             <tr>
+                                <th className="px-4 py-4 text-left w-12">
+                                    <input
+                                        type="checkbox"
+                                        aria-label="Select all open anomalies on this page"
+                                        className="w-4 h-4 text-purple-600 rounded border-gray-300 focus:ring-purple-500 cursor-pointer"
+                                        checked={selectableOpen.length > 0 && selected.length === selectableOpen.length}
+                                        disabled={selectableOpen.length === 0}
+                                        onChange={(e) => setSelected(e.target.checked ? selectableOpen.map(a => a.id) : [])}
+                                    />
+                                </th>
                                 <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Detection Details</th>
                                 <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Source Context</th>
                                 <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Severity</th>
@@ -130,6 +234,7 @@ export default function AnomaliesDashboard() {
                         <tbody className="bg-white divide-y divide-gray-100">
                             {loading && Array.from({ length: 5 }).map((_, i) => (
                                 <tr key={i} className="animate-pulse">
+                                    <td className="px-4 py-5"><div className="h-4 bg-gray-100 rounded w-4"></div></td>
                                     <td className="px-6 py-5"><div className="h-10 bg-gray-100 rounded w-full"></div></td>
                                     <td className="px-6 py-5"><div className="h-10 bg-gray-100 rounded w-32"></div></td>
                                     <td className="px-6 py-5"><div className="h-6 bg-gray-100 rounded w-16"></div></td>
@@ -137,17 +242,28 @@ export default function AnomaliesDashboard() {
                                     <td className="px-6 py-5"><div className="h-8 bg-gray-100 rounded w-24 ml-auto"></div></td>
                                 </tr>
                             ))}
-                            {!loading && anomalies.map(anomaly => {
+                            {!loading && visible.map(anomaly => {
                                 const typeStyling = getTypeLabel(anomaly.type)
                                 return (
                                     <tr key={anomaly.id} className="hover:bg-gray-50 transition">
+                                        <td className="px-4 py-5">
+                                            {anomaly.status === 'Open' && (
+                                                <input
+                                                    type="checkbox"
+                                                    aria-label={`Select anomaly for ${anomaly.report?.store?.name || 'unknown store'}: ${anomaly.description}`}
+                                                    className="w-4 h-4 text-purple-600 rounded border-gray-300 focus:ring-purple-500 cursor-pointer"
+                                                    checked={selected.includes(anomaly.id)}
+                                                    onChange={() => toggleSelected(anomaly.id)}
+                                                />
+                                            )}
+                                        </td>
                                         <td className="px-6 py-5">
                                             <div className="flex flex-col gap-1">
                                                 <div className="flex items-center gap-2">
                                                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold border uppercase tracking-wide ${typeStyling.color}`}>
                                                         {typeStyling.label}
                                                     </span>
-                                                    <span className="text-xs text-gray-400 font-medium">
+                                                    <span className="text-xs text-gray-600 font-medium">
                                                         Detected {dayjs(anomaly.createdAt).fromNow()}
                                                     </span>
                                                 </div>
@@ -159,7 +275,7 @@ export default function AnomaliesDashboard() {
                                         <td className="px-6 py-5">
                                             <div className="flex flex-col">
                                                 <span className="text-sm font-bold text-gray-900">{anomaly.report?.store?.name || 'Unknown Store'}</span>
-                                                <span className="text-xs text-gray-500 mt-0.5">By {anomaly.report?.submitted_by?.name}</span>
+                                                <span className="text-xs text-gray-600 mt-0.5">By {anomaly.report?.submitted_by?.name} · {dayjs.utc(anomaly.report?.report_date || anomaly.createdAt).format('ddd, MMM D, YYYY')}</span>
                                                 <Link href={`/admin/reports/${anomaly.report_id}`} className="text-purple-600 hover:text-purple-800 text-xs font-semibold underline mt-1">
                                                     View Report →
                                                 </Link>
@@ -175,7 +291,7 @@ export default function AnomaliesDashboard() {
                                                 anomaly.status === 'Resolved' ? 'bg-emerald-100 text-emerald-800' :
                                                 'bg-gray-100 text-gray-600'
                                             }`}>
-                                                {anomaly.status}
+                                                {anomaly.status === 'Open' ? '🔴 Open' : anomaly.status === 'Investigating' ? '🔍 Investigating' : anomaly.status === 'Resolved' ? '✅ Resolved' : '⚪ Dismissed'}
                                             </span>
                                         </td>
                                         <td className="px-6 py-5 text-right whitespace-nowrap">
@@ -195,7 +311,7 @@ export default function AnomaliesDashboard() {
                                                 </div>
                                             )}
                                             {(anomaly.status === 'Resolved' || anomaly.status === 'Dismissed') && (
-                                                <button onClick={() => updateStatus(anomaly.id, 'Open')} className="text-xs text-gray-400 hover:text-gray-700 font-medium underline">
+                                                <button onClick={() => updateStatus(anomaly.id, 'Open')} className="text-xs text-gray-600 hover:text-gray-800 font-medium underline">
                                                     Reopen
                                                 </button>
                                             )}
@@ -203,12 +319,12 @@ export default function AnomaliesDashboard() {
                                     </tr>
                                 )
                             })}
-                            {!loading && anomalies.length === 0 && (
+                            {!loading && visible.length === 0 && (
                                 <tr>
-                                    <td colSpan={5} className="px-6 py-16 text-center">
-                                        <div className="text-5xl mb-4">🎉</div>
-                                        <h3 className="text-lg font-bold text-gray-900 mb-1">Zero Anomalies</h3>
-                                        <p className="text-gray-500">Everything looks clean. No suspicious flags matching your filters.</p>
+                                    <td colSpan={6} className="px-6 py-16 text-center">
+                                        <div className="text-5xl mb-4" aria-hidden="true">🎉</div>
+                                        <h3 className="text-lg font-bold text-gray-900 mb-1">{anomalies.length > 0 ? `No ${severityFilter} severity anomalies on this page` : 'Zero Anomalies'}</h3>
+                                        <p className="text-gray-600">{anomalies.length > 0 ? 'Try another severity, or go to the next page — severity filtering applies to the loaded page only.' : 'Everything looks clean. No suspicious flags matching your filters.'}</p>
                                     </td>
                                 </tr>
                             )}

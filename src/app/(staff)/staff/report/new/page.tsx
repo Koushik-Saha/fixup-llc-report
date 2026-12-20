@@ -11,6 +11,7 @@ dayjs.extend(timezone)
 const TIMEZONE = "America/Los_Angeles"
 import Link from "next/link"
 import toast from "react-hot-toast"
+import { formatMoney } from "@/lib/money"
 
 export default function SubmitReportPage() {
     const router = useRouter()
@@ -219,11 +220,11 @@ export default function SubmitReportPage() {
                 <div className="bg-blue-50 p-4 rounded-lg border border-blue-100 space-y-2">
                     <div className="flex justify-between items-center text-sm font-semibold text-gray-700">
                         <span>Net Cash (Cash - Exp - Payouts)</span>
-                        <span>${netCash.toFixed(2)}</span>
+                        <span>{formatMoney(netCash)}</span>
                     </div>
                     <div className="flex justify-between items-center text-xl font-bold">
                         <span className="text-blue-900">Total Deposit</span>
-                        <span className="text-blue-700">${total.toFixed(2)}</span>
+                        <span className="text-blue-700">{formatMoney(total)}</span>
                     </div>
                 </div>
 
@@ -250,7 +251,7 @@ export default function SubmitReportPage() {
                                     <input type="text" placeholder="Description (e.g. iPhone 13 Screen)" className="px-2 py-1.5 border border-gray-300 rounded text-sm flex-1 w-full" value={item.description} onChange={e => { const newItems = [...saleItems]; newItems[index].description = e.target.value; setSaleItems(newItems) }} />
                                     <input type="number" min="1" placeholder="Qty" className="px-2 py-1.5 border border-gray-300 rounded text-sm w-20" value={item.quantity} onChange={e => { const newItems = [...saleItems]; newItems[index].quantity = Number(e.target.value); setSaleItems(newItems) }} />
                                     <input type="number" min="0" step="0.01" placeholder="Price ($)" className="px-2 py-1.5 border border-gray-300 rounded text-sm w-28" value={item.unit_price} onChange={e => { const newItems = [...saleItems]; newItems[index].unit_price = e.target.value === '' ? '' : Number(e.target.value); setSaleItems(newItems) }} />
-                                    <button type="button" onClick={() => setSaleItems(saleItems.filter((_, i) => i !== index))} className="text-red-500 hover:text-red-700 p-1 font-bold shrink-0">✕</button>
+                                    <button type="button" aria-label={`Remove sale item ${index + 1}`} onClick={() => setSaleItems(saleItems.filter((_, i) => i !== index))} className="text-red-600 hover:text-red-800 p-1 font-bold shrink-0">✕</button>
                                 </div>
                             ))}
                         </div>
@@ -278,7 +279,7 @@ export default function SubmitReportPage() {
                                         ))}
                                     </select>
                                     <input type="number" min="1" placeholder="Qty Used" className="px-2 py-1.5 border border-gray-300 rounded text-sm w-24" value={usage.quantity} onChange={e => { const newUsage = [...inventoryUsage]; newUsage[index].quantity = Number(e.target.value); setInventoryUsage(newUsage) }} />
-                                    <button type="button" onClick={() => setInventoryUsage(inventoryUsage.filter((_, i) => i !== index))} className="text-red-500 hover:text-red-700 p-1 font-bold shrink-0">✕</button>
+                                    <button type="button" aria-label={`Remove inventory usage ${index + 1}`} onClick={() => setInventoryUsage(inventoryUsage.filter((_, i) => i !== index))} className="text-red-600 hover:text-red-800 p-1 font-bold shrink-0">✕</button>
                                 </div>
                             ))}
                         </div>

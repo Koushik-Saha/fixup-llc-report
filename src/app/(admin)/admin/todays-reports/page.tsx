@@ -8,6 +8,7 @@ import toast from "react-hot-toast"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -99,7 +100,7 @@ function TodaysReportsContent() {
             const res = await fetch('/api/admin/reports/bulk-verify', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reportIds: selectedReports }) })
             const data = await res.json()
             if (!res.ok) throw new Error(data.error || 'Failed')
-            toast.success(`Verified ${data.count} reports!`); setSelectedReports([]); fetchReports()
+            toast.success(`Verified ${data.count} report${data.count === 1 ? '' : 's'}!`); setSelectedReports([]); fetchReports()
         } catch (err: any) { toast.error(err.message) } finally { setVerifying(false) }
     }
 
@@ -155,7 +156,7 @@ function TodaysReportsContent() {
             ) : (
                 <div className="bg-white shadow rounded-lg overflow-hidden">
                     <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y border-gray-200">
+                        <table className="table-sticky-edges min-w-[1200px] w-full divide-y border-gray-200">
                         <thead className="bg-gray-50">
                             <tr>
                                 <th className="px-6 py-3 text-left w-12"><input type="checkbox" className="w-4 h-4 text-blue-600 rounded border-gray-300 cursor-pointer" checked={reports.filter(r => r.status === 'Submitted').length > 0 && selectedReports.length === reports.filter(r => r.status === 'Submitted').length} onChange={handleSelectAll} disabled={reports.filter(r => r.status === 'Submitted').length === 0} /></th>
@@ -183,12 +184,12 @@ function TodaysReportsContent() {
                                                 : <span className="text-gray-500">None</span>}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap">
-                                        {report.submitted_by?.name || (report.status === 'Missing' && userId ? <span className="italic text-gray-400">Waiting on {users.find(u => u.id === userId)?.name?.split(' ')[0] || 'User'}</span> : 'Unknown')}
+                                        {report.submitted_by?.name || (report.status === 'Missing' && userId ? <span className="italic text-gray-600">Waiting on {users.find(u => u.id === userId)?.name?.split(' ')[0] || 'User'}</span> : 'Unknown')}
                                     </td>
-                                    <td className="px-6 py-4 whitespace-nowrap font-medium text-indigo-600">{report.status !== 'Missing' ? `${calculateDuration(report.time_in, report.time_out).toFixed(2)}h` : '-'}</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-gray-500">${Number(report.cash_amount).toFixed(2)}</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-gray-500">${Number(report.card_amount).toFixed(2)}</td>
-                                    <td className="px-6 py-4 whitespace-nowrap font-bold">${Number(report.total_amount).toFixed(2)}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap font-medium text-indigo-600">{report.status !== 'Missing' ? `${formatMoney(calculateDuration(report.time_in, report.time_out))}h` : '-'}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-gray-500">{formatMoney(Number(report.cash_amount))}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-gray-500">{formatMoney(Number(report.card_amount))}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap font-bold">{formatMoney(Number(report.total_amount))}</td>
                                     <td className="px-6 py-4 whitespace-nowrap">
                                         <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${report.status === 'Verified' ? 'bg-green-100 text-green-800' : report.status === 'CorrectionRequested' ? 'bg-red-100 text-red-800' : report.status === 'Missing' ? 'bg-gray-100 text-gray-800' : report.status === 'Submitted' ? 'bg-blue-100 text-blue-800' : 'bg-yellow-100 text-yellow-800'}`}>{report.status}</span>
                                     </td>
@@ -210,9 +211,9 @@ function TodaysReportsContent() {
                                     <tr className="bg-gray-100 border-t-2 border-gray-300">
                                         <td colSpan={4} className="px-6 py-3 text-xs font-bold text-gray-500 uppercase">Page Totals ({reports.filter(r => r.status !== 'Missing').length} submitted)</td>
                                         <td /><td className="px-6 py-3 font-black text-indigo-700">{totalHours.toFixed(2)}h</td>
-                                        <td className="px-6 py-3 font-black text-gray-700">${totalCash.toFixed(2)}</td>
-                                        <td className="px-6 py-3 font-black text-gray-700">${totalCard.toFixed(2)}</td>
-                                        <td className="px-6 py-3 font-black text-blue-800 text-base">${totalAmount.toFixed(2)}</td>
+                                        <td className="px-6 py-3 font-black text-gray-700">{formatMoney(totalCash)}</td>
+                                        <td className="px-6 py-3 font-black text-gray-700">{formatMoney(totalCard)}</td>
+                                        <td className="px-6 py-3 font-black text-blue-800 text-base">{formatMoney(totalAmount)}</td>
                                         <td colSpan={2} />
                                     </tr>
                                 </tfoot>

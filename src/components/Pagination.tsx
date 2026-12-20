@@ -12,6 +12,12 @@ interface PaginationProps {
 
 export function Pagination({ currentPage, totalPages, totalItems, onPageChange, label = "items", limit, onLimitChange }: PaginationProps) {
     if (totalPages <= 1 && totalItems === 0) return null;
+    // Always offer the current page size, so the selector never lies about it
+    // (e.g. a 25-row page must not display "10").
+    const limitOptions = Array.from(new Set([10, 15, 20, 25, 50, 100, ...(limit ? [limit] : [])])).sort((a, b) => a - b)
+    const displayLabel = totalItems === 1
+        ? label.replace(/ies$/, 'y').replace(/s$/, '')
+        : label
 
     const generatePageNumbers = () => {
         const pages: (number | string)[] = []
@@ -56,21 +62,19 @@ export function Pagination({ currentPage, totalPages, totalItems, onPageChange, 
         <div className="bg-gray-50 px-4 sm:px-6 py-3 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-4 w-full">
             <div className="text-sm text-gray-700 flex flex-wrap items-center justify-center sm:justify-start gap-x-6 gap-y-2">
                 <span className="whitespace-nowrap">
-                    Showing page <span className="font-medium">{currentPage}</span> of <span className="font-medium">{Math.max(1, totalPages)}</span> ({totalItems} total {label})
+                    Showing page <span className="font-medium">{currentPage}</span> of <span className="font-medium">{Math.max(1, totalPages)}</span> ({totalItems} total {displayLabel})
                 </span>
 
                 {limit && onLimitChange && (
                     <div className="flex items-center gap-2 whitespace-nowrap">
                         <span className="text-gray-500">Rows per page:</span>
                         <select
+                            aria-label="Rows per page"
                             value={limit}
                             onChange={(e) => onLimitChange(Number(e.target.value))}
                             className="text-sm border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500 py-1 pl-2 pr-6"
                         >
-                            <option value={10}>10</option>
-                            <option value={20}>20</option>
-                            <option value={50}>50</option>
-                            <option value={100}>100</option>
+                            {limitOptions.map(n => <option key={n} value={n}>{n}</option>)}
                         </select>
                     </div>
                 )}
@@ -93,6 +97,8 @@ export function Pagination({ currentPage, totalPages, totalItems, onPageChange, 
                         key={idx}
                         onClick={() => typeof page === 'number' ? onPageChange(page) : undefined}
                         disabled={page === '...'}
+                        aria-current={page === currentPage ? 'page' : undefined}
+                        aria-label={typeof page === 'number' ? `Page ${page}` : undefined}
                         className={`px-3 py-1 border rounded transition-colors ${page === '...' ? 'border-transparent bg-transparent text-gray-500 cursor-default' : page === currentPage ? 'bg-blue-600 text-white border-blue-600 font-bold' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100'}`}
                     >
                         {page}

@@ -5,6 +5,7 @@ import Link from "next/link"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -37,17 +38,17 @@ type StoreSummary = {
 type Stats = { totalOverage: number; totalShortage: number; netVariance: number; flagged: number; total: number }
 
 function VarianceBadge({ variance }: { variance: number | null }) {
-    if (variance === null) return <span className="text-xs text-gray-400 italic">No expected set</span>
+    if (variance === null) return <span className="text-xs text-gray-600 italic">No expected set</span>
     const abs = Math.abs(variance)
     if (abs < 1) return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-700">Exact ✓</span>
     if (variance > 0) return (
         <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${abs > 50 ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
-            +${variance.toFixed(2)} Over
+            +{formatMoney(variance)} Over
         </span>
     )
     return (
         <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${abs > 50 ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>
-            -${abs.toFixed(2)} Short
+            -{formatMoney(abs)} Short
         </span>
     )
 }
@@ -73,7 +74,7 @@ function ReconciliationContent() {
     }
 
     useEffect(() => {
-        fetch('/api/admin/stores').then(r => r.json()).then(d => setStores(Array.isArray(d) ? d : []))
+        fetch('/api/admin/stores').then(r => r.json()).then(d => setStores(Array.isArray(d) ? d.filter((s: any) => s.status === 'Active') : []))
     }, [])
 
     useEffect(() => {
@@ -98,8 +99,8 @@ function ReconciliationContent() {
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900">Cash Reconciliation</h1>
-                    <p className="text-sm text-gray-500 mt-0.5">Track expected vs. actual cash per store. Flagged = variance &gt; $50</p>
+                    <h1 className="text-2xl font-bold text-gray-900">Cash Reconciliation — Active Stores</h1>
+                    <p className="text-sm text-gray-500 mt-0.5">Track expected vs. actual cash per active store. Flagged = variance &gt; $50</p>
                 </div>
             </div>
 
@@ -116,7 +117,7 @@ function ReconciliationContent() {
                     <select value={storeId}
                         onChange={e => { setStoreId(e.target.value); pushParams({ storeId: e.target.value }) }}
                         className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-indigo-500 focus:border-indigo-500 text-gray-900">
-                        <option value="">All Stores</option>
+                        <option value="">All Active Stores</option>
                         {stores.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </select>
                 </div>
@@ -134,21 +135,21 @@ function ReconciliationContent() {
             {stats && (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div className="bg-white rounded-xl shadow p-4 border-t-4 border-green-400">
-                        <p className="text-xs text-gray-400 font-semibold uppercase">Total Overage</p>
-                        <p className="text-2xl font-black text-green-600 mt-1">+${stats.totalOverage.toFixed(2)}</p>
+                        <p className="text-xs text-gray-600 font-semibold uppercase">Total Overage</p>
+                        <p className="text-2xl font-black text-green-600 mt-1">+{formatMoney(stats.totalOverage)}</p>
                     </div>
                     <div className="bg-white rounded-xl shadow p-4 border-t-4 border-red-400">
-                        <p className="text-xs text-gray-400 font-semibold uppercase">Total Shortage</p>
-                        <p className="text-2xl font-black text-red-600 mt-1">${stats.totalShortage.toFixed(2)}</p>
+                        <p className="text-xs text-gray-600 font-semibold uppercase">Total Shortage</p>
+                        <p className="text-2xl font-black text-red-600 mt-1">{formatMoney(stats.totalShortage)}</p>
                     </div>
                     <div className={`bg-white rounded-xl shadow p-4 border-t-4 ${stats.netVariance >= 0 ? 'border-green-300' : 'border-red-300'}`}>
-                        <p className="text-xs text-gray-400 font-semibold uppercase">Net Variance</p>
+                        <p className="text-xs text-gray-600 font-semibold uppercase">Net Variance</p>
                         <p className={`text-2xl font-black mt-1 ${stats.netVariance >= 0 ? 'text-green-700' : 'text-red-700'}`}>
-                            {stats.netVariance >= 0 ? '+' : ''}{stats.netVariance.toFixed(2)}
+                            {stats.netVariance >= 0 ? '+' : ''}{formatMoney(stats.netVariance)}
                         </p>
                     </div>
                     <div className={`bg-white rounded-xl shadow p-4 border-t-4 ${stats.flagged > 0 ? 'border-red-500' : 'border-green-400'}`}>
-                        <p className="text-xs text-gray-400 font-semibold uppercase">Flagged (&gt;$50)</p>
+                        <p className="text-xs text-gray-600 font-semibold uppercase">Flagged (&gt;$50)</p>
                         <p className={`text-2xl font-black mt-1 ${stats.flagged > 0 ? 'text-red-600' : 'text-green-600'}`}>{stats.flagged}</p>
                     </div>
                 </div>
@@ -162,11 +163,11 @@ function ReconciliationContent() {
                 /* Store Summary View */
                 <div className="bg-white rounded-xl shadow overflow-hidden">
                     <div className="px-5 py-4 border-b border-gray-100">
-                        <h2 className="font-bold text-gray-800">Store Variance Summary — {dayjs(`${month}-01`).format('MMMM YYYY')}</h2>
-                        <p className="text-xs text-gray-400 mt-0.5">Only reports with expected cash set are included in variance</p>
+                        <h2 className="font-bold text-gray-800">Active Store Variance Summary — {dayjs(`${month}-01`).format('MMMM YYYY')}</h2>
+                        <p className="text-xs text-gray-600 mt-0.5">Only reports with expected cash set are included in variance</p>
                     </div>
                     <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-gray-100">
+                        <table className="table-sticky-edges min-w-[900px] w-full divide-y divide-gray-100">
                             <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
                                 <tr>
                                     <th className="px-5 py-3 text-left">Store</th>
@@ -178,17 +179,17 @@ function ReconciliationContent() {
                             </thead>
                             <tbody className="divide-y divide-gray-100 bg-white">
                                 {storeSummary.length === 0 ? (
-                                    <tr><td colSpan={5} className="px-5 py-8 text-center text-gray-400">No reports found for this period.</td></tr>
+                                    <tr><td colSpan={5} className="px-5 py-8 text-center text-gray-600">No reports found for this period.</td></tr>
                                 ) : storeSummary.map(s => (
                                     <tr key={s.store_id} className="hover:bg-gray-50">
                                         <td className="px-5 py-3">
                                             <p className="font-semibold text-gray-900 text-sm">{s.name}</p>
-                                            <p className="text-xs text-gray-400">{s.city}</p>
+                                            <p className="text-xs text-gray-600">{s.city}</p>
                                         </td>
                                         <td className="px-5 py-3 text-center text-sm text-gray-600">{s.reports}</td>
                                         <td className="px-5 py-3 text-right">
                                             <span className={`text-sm font-bold ${s.totalVariance > 0 ? 'text-green-600' : s.totalVariance < 0 ? 'text-red-600' : 'text-gray-500'}`}>
-                                                {s.totalVariance > 0 ? '+' : ''}{s.totalVariance.toFixed(2)}
+                                                {s.totalVariance > 0 ? '+' : ''}{formatMoney(s.totalVariance)}
                                             </span>
                                         </td>
                                         <td className="px-5 py-3 text-center">
@@ -210,13 +211,13 @@ function ReconciliationContent() {
                 /* Detail View — Per Report */
                 <div className="bg-white rounded-xl shadow overflow-hidden">
                     <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-                        <h2 className="font-bold text-gray-800">Per-Report Detail — {dayjs(`${month}-01`).format('MMMM YYYY')}</h2>
+                        <h2 className="font-bold text-gray-800">Per-Report Detail (Active Stores) — {dayjs(`${month}-01`).format('MMMM YYYY')}</h2>
                         {flaggedReports.length > 0 && (
                             <span className="bg-red-100 text-red-700 text-xs font-bold px-2 py-1 rounded-full">⚠ {flaggedReports.length} flagged</span>
                         )}
                     </div>
                     <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-gray-100">
+                        <table className="table-sticky-edges min-w-[900px] w-full divide-y divide-gray-100">
                             <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
                                 <tr>
                                     <th className="px-5 py-3 text-left">Date</th>
@@ -230,16 +231,16 @@ function ReconciliationContent() {
                             </thead>
                             <tbody className="divide-y divide-gray-100 bg-white">
                                 {reports.length === 0 ? (
-                                    <tr><td colSpan={7} className="px-5 py-8 text-center text-gray-400">No reports found for this period.</td></tr>
+                                    <tr><td colSpan={7} className="px-5 py-8 text-center text-gray-600">No reports found for this period.</td></tr>
                                 ) : reports.map(r => (
                                     <tr key={r.id} className={`hover:bg-gray-50 ${r.variance !== null && Math.abs(r.variance) > 50 ? 'bg-red-50' : ''}`}>
                                         <td className="px-5 py-3 text-sm font-semibold text-gray-900 whitespace-nowrap">
                                             {dayjs.utc(r.date).format('ddd, M/D/YYYY')}
                                         </td>
                                         <td className="px-5 py-3 text-sm text-gray-700">{r.store_name}</td>
-                                        <td className="px-5 py-3 text-sm text-right font-semibold text-gray-900">${r.cash_amount.toFixed(2)}</td>
+                                        <td className="px-5 py-3 text-sm text-right font-semibold text-gray-900">{formatMoney(r.cash_amount)}</td>
                                         <td className="px-5 py-3 text-sm text-right text-gray-500">
-                                            {r.expected_cash !== null ? `$${r.expected_cash.toFixed(2)}` : '—'}
+                                            {r.expected_cash !== null ? `${formatMoney(r.expected_cash)}` : '—'}
                                         </td>
                                         <td className="px-5 py-3 text-center"><VarianceBadge variance={r.variance} /></td>
                                         <td className="px-5 py-3 text-center">
@@ -260,5 +261,5 @@ function ReconciliationContent() {
 }
 
 export default function ReconciliationPage() {
-    return <Suspense fallback={<div className="p-8 text-center text-gray-400">Loading...</div>}><ReconciliationContent /></Suspense>
+    return <Suspense fallback={<div className="p-8 text-center text-gray-600">Loading...</div>}><ReconciliationContent /></Suspense>
 }

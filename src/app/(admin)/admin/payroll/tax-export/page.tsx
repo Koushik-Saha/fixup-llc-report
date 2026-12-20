@@ -2,6 +2,8 @@
 import { useState, useEffect } from "react"
 import { useSession } from "next-auth/react"
 import toast from "react-hot-toast"
+import { formatMoney } from "@/lib/money"
+import { BetaBadge, BetaNotice } from "@/components/ui-helpers"
 
 export default function TaxExportDashboard() {
     const { data: session } = useSession()
@@ -45,10 +47,10 @@ export default function TaxExportDashboard() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center space-y-4 sm:space-y-0">
                 <div>
                     <h2 className="text-2xl font-bold tracking-tight text-gray-900 flex items-center gap-2">
-                        🧮 Payroll Tax Exports
+                        🧮 Payroll Tax Exports<BetaBadge />
                     </h2>
-                    <p className="text-sm text-gray-500 mt-1">
-                        Generate accountant-ready annual payroll summaries and estimated withholdings.
+                    <p className="text-sm text-gray-600 mt-1">
+                        Draft annual payroll summaries with rough estimated withholdings, for internal review only.
                     </p>
                 </div>
                 <div className="flex gap-3">
@@ -59,14 +61,22 @@ export default function TaxExportDashboard() {
                         <span>📥</span> Export CSV Spreadsheet
                     </button>
                     <button
-                        onClick={() => toast("PDF processing requires external rendering engine on Vercel. Download CSV for now.", { icon: "ℹ️" })}
-                        className="bg-gray-100 text-gray-400 py-2 px-4 rounded font-medium cursor-not-allowed flex items-center gap-2"
-                        title="PDF export coming in future update"
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        className="bg-gray-100 text-gray-600 py-2 px-4 rounded font-medium cursor-not-allowed flex items-center gap-2"
+                        title="PDF export is not available yet — use CSV"
                     >
-                        <span>📄</span> Export PDF Folio
+                        <span aria-hidden="true">📄</span> Export PDF (not available yet)
                     </button>
                 </div>
             </div>
+
+            <BetaNotice>
+                Estimates only — not validated for tax filing and not a substitute for your accountant or payroll provider.
+                Figures come solely from payments logged in FixUp Payroll (Beta); if nothing was logged, this export will be empty or $0.
+                PDF export is not available yet; CSV is the only download.
+            </BetaNotice>
 
             <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
                 <div>
@@ -82,16 +92,16 @@ export default function TaxExportDashboard() {
                     </select>
                 </div>
                 <div className="text-sm text-gray-500 mt-4">
-                    Showing <strong className="text-gray-900">{reports.length}</strong> payroll profiles for the {year} tax year.
+                    Showing <strong className="text-gray-900">{reports.length}</strong> payroll profile{reports.length === 1 ? '' : 's'} for the {year} tax year.
                 </div>
             </div>
 
             {loading ? (
-                <div className="p-12 text-center text-gray-400 animate-pulse">Calculating tax estimates...</div>
+                <div className="p-12 text-center text-gray-600 animate-pulse">Calculating tax estimates...</div>
             ) : (
                 <div className="bg-white shadow-sm rounded-xl overflow-hidden border border-gray-100">
                     <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-gray-200">
+                        <table className="table-sticky-edges min-w-[900px] w-full divide-y divide-gray-200">
                             <thead className="bg-gray-50">
                                 <tr>
                                     <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Employee</th>
@@ -109,7 +119,7 @@ export default function TaxExportDashboard() {
                                             <div className="flex flex-col">
                                                 <span className="font-bold text-gray-900">{r.Name}</span>
                                                 <span className="text-xs text-gray-500">{r.Email}</span>
-                                                <span className="text-[10px] text-gray-400 font-mono mt-1">ID: {r.TaxID}</span>
+                                                <span className="text-[10px] text-gray-600 font-mono mt-1">ID: {r.TaxID}</span>
                                             </div>
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap">
@@ -120,23 +130,23 @@ export default function TaxExportDashboard() {
                                             </span>
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-right font-bold text-gray-800">
-                                            ${Number(r.TotalGross).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            {formatMoney(Number(r.TotalGross))}
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-right text-rose-600 font-medium">
-                                            -${Number(r.EstimatedFedTax).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            -{formatMoney(Number(r.EstimatedFedTax))}
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-right text-orange-600 font-medium">
-                                            -${Number(r.EstimatedStateTax).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            -{formatMoney(Number(r.EstimatedStateTax))}
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-right font-extrabold text-emerald-600">
-                                            ${Number(r.TotalPaid).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            {formatMoney(Number(r.TotalPaid))}
                                         </td>
                                     </tr>
                                 ))}
                                 {reports.length === 0 && (
                                     <tr>
                                         <td colSpan={6} className="px-6 py-8 text-center text-gray-500">
-                                            No payroll history found for this year.
+                                            No payroll history found for this year. This Beta export only includes payments logged in FixUp Payroll — if pay was run elsewhere, nothing will appear here.
                                         </td>
                                     </tr>
                                 )}

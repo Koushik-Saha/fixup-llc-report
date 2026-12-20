@@ -8,6 +8,8 @@ import { Pagination } from "@/components/Pagination"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
+import { formatMoney } from "@/lib/money"
+import { BetaBadge, BetaNotice } from "@/components/ui-helpers"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -68,7 +70,7 @@ function PayrollDashboard() {
     const openPaymentModal = (user: PayrollData) => {
         setSelectedUser(user)
         const remaining = user.base_salary - user.total_paid
-        setPaymentAmount(remaining > 0 ? remaining.toString() : "")
+        setPaymentAmount(remaining > 0 ? remaining.toFixed(2) : "")
         setPaymentNotes("")
         setPaymentDate(dayjs().tz(TIMEZONE).format('YYYY-MM-DD'))
         setIsModalOpen(true)
@@ -119,7 +121,7 @@ function PayrollDashboard() {
     return (
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <h1 className="text-2xl font-bold text-gray-900 mb-4 sm:mb-0">Staff Payroll</h1>
+                <h1 className="text-2xl font-bold text-gray-900 mb-4 sm:mb-0">Staff Payroll<BetaBadge /></h1>
                 <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
                     <input type="text" placeholder="Search by name..." className="border border-gray-300 rounded px-3 py-2 text-sm focus:ring-blue-500 focus:border-blue-500 text-gray-900"
                         value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(1); pushParams({ search: e.target.value, page: '1' }) }} />
@@ -145,11 +147,17 @@ function PayrollDashboard() {
                 </div>
             </div>
 
+            <BetaNotice>
+                This only logs payments you record here — it does not run payroll, withhold tax, or pay anyone.
+                $0.00 balances usually mean no base salary / payment has been entered yet, not that nothing is owed.
+                Use your payroll provider for actual pay runs.
+            </BetaNotice>
+
             {loading ? (
                 <div className="bg-white shadow rounded-lg overflow-hidden p-6"><SkeletonRow rows={5} /></div>
             ) : (
-                <div className="bg-white shadow overflow-hidden sm:rounded-lg overflow-x-auto">
-                    <table className="min-w-full divide-y divide-gray-200">
+                <div className="bg-white shadow sm:rounded-lg overflow-x-auto">
+                    <table className="table-sticky-edges min-w-[900px] w-full divide-y divide-gray-200">
                         <thead className="bg-gray-50">
                             <tr>
                                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Staff</th>
@@ -179,12 +187,12 @@ function PayrollDashboard() {
                                                     <div className="text-sm font-medium text-gray-900">{p.name}</div>
                                                     <div className="text-sm text-gray-500">{p.role}</div>
                                                 </td>
-                                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">${p.base_salary.toFixed(2)}</td>
+                                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">{formatMoney(p.base_salary)}</td>
                                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                                    ${p.total_paid.toFixed(2)}
-                                                    {p.payments.length > 0 && <span className="ml-2 text-xs text-blue-600 block">({p.payments.length} installments)</span>}
+                                                    {formatMoney(p.total_paid)}
+                                                    {p.payments.length > 0 && <span className="ml-2 text-xs text-blue-600 block">({p.payments.length} installment{p.payments.length === 1 ? '' : 's'})</span>}
                                                 </td>
-                                                <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">${Math.max(0, p.base_salary - p.total_paid).toFixed(2)}</td>
+                                                <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">{formatMoney(Math.max(0, p.base_salary - p.total_paid))}</td>
                                                 <td className="px-6 py-4 whitespace-nowrap">{renderStatusBadge(p.status)}</td>
                                                 <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                                     <button onClick={() => openPaymentModal(p)} className="text-blue-600 hover:text-blue-900">Add Payment</button>
@@ -214,7 +222,7 @@ function PayrollDashboard() {
                     <div className="relative bg-white rounded-lg shadow-xl max-w-md w-full p-6">
                         <div className="flex justify-between items-center pb-4 mb-4 border-b">
                             <h3 className="text-lg font-bold text-gray-900">Log Payment</h3>
-                            <button onClick={closePaymentModal} className="text-gray-400 hover:text-gray-500">
+                            <button onClick={closePaymentModal} aria-label="Close log payment dialog" className="text-gray-600 hover:text-gray-800">
                                 <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
                                 </svg>

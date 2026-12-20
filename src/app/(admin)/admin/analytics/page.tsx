@@ -6,6 +6,7 @@ import {
     LineChart, Line, Legend, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis
 } from "recharts"
 import dayjs from "dayjs"
+import { formatMoney } from "@/lib/money"
 
 const COLORS = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#06b6d4', '#84cc16']
 
@@ -32,7 +33,7 @@ type AnalyticsData = {
 }
 
 function fmt(n: number) {
-    return `$${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+    return formatMoney(n)
 }
 
 function ReliabilityBar({ score, color }: { score: number; color: string }) {
@@ -135,8 +136,8 @@ function AnalyticsContent() {
             {/* Header */}
             <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900">📈 Store Analytics</h1>
-                    <p className="text-sm text-gray-400 mt-0.5">
+                    <h1 className="text-2xl font-bold text-gray-900">📈 Store Analytics — Active Stores</h1>
+                    <p className="text-sm text-gray-600 mt-0.5">
                         {dayjs(period.start).format('MMM D')} – {dayjs(period.end).format('MMM D, YYYY')} · {totalDays} days
                     </p>
                 </div>
@@ -151,24 +152,24 @@ function AnalyticsContent() {
             {/* KPI Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="bg-white rounded-xl shadow border-t-4 border-indigo-500 p-5">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Total Revenue</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Total Revenue</p>
                     <p className="text-2xl font-black text-gray-900 mt-1">{fmt(totalRevenue)}</p>
-                    <p className="text-xs text-gray-400 mt-1">{storeStats.length} stores</p>
+                    <p className="text-xs text-gray-600 mt-1">{storeStats.length} active store{storeStats.length === 1 ? '' : 's'}</p>
                 </div>
                 <div className="bg-white rounded-xl shadow border-t-4 border-emerald-500 p-5">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Avg Daily Revenue</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Avg Daily Revenue</p>
                     <p className="text-2xl font-black text-gray-900 mt-1">{fmt(avgDailyRevenue)}</p>
-                    <p className="text-xs text-gray-400 mt-1">all stores combined</p>
+                    <p className="text-xs text-gray-600 mt-1">all active stores combined</p>
                 </div>
                 <div className="bg-white rounded-xl shadow border-t-4 border-amber-500 p-5">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Avg Reliability</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Avg Reliability</p>
                     <p className="text-2xl font-black text-gray-900 mt-1">{avgReliability}%</p>
-                    <p className="text-xs text-gray-400 mt-1">reports submitted on time</p>
+                    <p className="text-xs text-gray-600 mt-1">reports submitted on time</p>
                 </div>
                 <div className="bg-white rounded-xl shadow border-t-4 border-rose-500 p-5">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Top Store</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Top Store</p>
                     <p className="text-lg font-black text-gray-900 mt-1 leading-tight">{topStore?.store_name?.split(' ').slice(0, 3).join(' ') || '—'}</p>
-                    <p className="text-xs text-gray-400 mt-1">{fmt(topStore?.totalRevenue || 0)}</p>
+                    <p className="text-xs text-gray-600 mt-1">{fmt(topStore?.totalRevenue || 0)}</p>
                 </div>
             </div>
 
@@ -176,7 +177,7 @@ function AnalyticsContent() {
             <div className="flex flex-wrap gap-2">
                 <button onClick={() => setSelectedStores(new Set(storeStats.map(s => s.store_id)))}
                     className="text-xs font-semibold px-3 py-1.5 rounded-full bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition">
-                    All Stores
+                    All Active Stores
                 </button>
                 {storeStats.map((s, i) => (
                     <button key={s.store_id} onClick={() => toggleStore(s.store_id)}
@@ -248,7 +249,7 @@ function AnalyticsContent() {
                             <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                             <XAxis dataKey="label" tick={{ fontSize: 11 }} interval={Math.floor(dailyTrend.length / 6)} />
                             <YAxis tick={{ fontSize: 11 }} tickFormatter={v => `$${(v / 1000).toFixed(0)}k`} />
-                            <Tooltip formatter={(v: any) => [`$${Number(v).toFixed(2)}`, 'Revenue']} />
+                            <Tooltip formatter={(v: any) => [`${formatMoney(Number(v))}`, 'Revenue']} />
                             <Line type="monotone" dataKey="revenue" stroke="#6366f1" strokeWidth={2} dot={false} />
                         </LineChart>
                     </ResponsiveContainer>
@@ -258,15 +259,15 @@ function AnalyticsContent() {
             {/* Rankings Table */}
             <div className="bg-white rounded-xl shadow overflow-hidden">
                 <div className="px-6 py-4 border-b border-gray-100">
-                    <h2 className="text-sm font-bold text-gray-700 uppercase tracking-wide">🏆 Store Rankings</h2>
+                    <h2 className="text-sm font-bold text-gray-700 uppercase tracking-wide">🏆 Active Store Rankings</h2>
                 </div>
                 <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-gray-100">
+                    <table className="table-sticky-edges min-w-[1000px] w-full divide-y divide-gray-100">
                         <thead className="bg-gray-50">
                             <tr>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Rank</th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Store</th>
-                                <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Revenue</th>
+                                <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Gross Revenue (cash+card)</th>
                                 <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Avg/Day</th>
                                 <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Rev/Hr</th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider min-w-[160px]">Reliability</th>
@@ -278,13 +279,13 @@ function AnalyticsContent() {
                             {storeStats.map((s, i) => (
                                 <tr key={s.store_id} className={`hover:bg-gray-50 ${i === 0 ? 'bg-yellow-50/50' : ''}`}>
                                     <td className="px-4 py-3 text-sm">
-                                        <span className={`font-black text-lg ${i === 0 ? 'text-yellow-500' : i === 1 ? 'text-gray-400' : i === 2 ? 'text-amber-600' : 'text-gray-300'}`}>
+                                        <span className={`font-black text-lg ${i === 0 ? 'text-yellow-500' : i === 1 ? 'text-gray-600' : i === 2 ? 'text-amber-600' : 'text-gray-300'}`}>
                                             {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}
                                         </span>
                                     </td>
                                     <td className="px-4 py-3">
                                         <p className="text-sm font-bold text-gray-900">{s.store_name}</p>
-                                        <p className="text-xs text-gray-400">{s.store_city}</p>
+                                        <p className="text-xs text-gray-600">{s.store_city}</p>
                                     </td>
                                     <td className="px-4 py-3 text-right text-sm font-black text-gray-900">{fmt(s.totalRevenue)}</td>
                                     <td className="px-4 py-3 text-right text-sm font-semibold text-gray-700">{fmt(s.avgDailyRevenue)}</td>
@@ -294,7 +295,7 @@ function AnalyticsContent() {
                                     </td>
                                     <td className="px-4 py-3 text-right text-sm text-green-700 font-semibold">{s.submittedDays}</td>
                                     <td className="px-4 py-3 text-right text-sm">
-                                        <span className={`font-semibold ${s.missingDays > 0 ? 'text-red-600' : 'text-gray-400'}`}>{s.missingDays}</span>
+                                        <span className={`font-semibold ${s.missingDays > 0 ? 'text-red-600' : 'text-gray-600'}`}>{s.missingDays}</span>
                                     </td>
                                 </tr>
                             ))}
@@ -308,7 +309,7 @@ function AnalyticsContent() {
 
 export default function AnalyticsPage() {
     return (
-        <Suspense fallback={<div className="p-10 text-center text-gray-400 animate-pulse">Loading analytics...</div>}>
+        <Suspense fallback={<div className="p-10 text-center text-gray-600 animate-pulse">Loading analytics...</div>}>
             <AnalyticsContent />
         </Suspense>
     )
