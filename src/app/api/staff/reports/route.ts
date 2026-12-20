@@ -8,11 +8,15 @@ import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import { evaluateReportForAnomalies } from '@/lib/anomaly-engine'
+import { fromCents, toCents } from '@/lib/money'
+import { grossRevenue, grossRevenueCents, digitalPaymentsCents, REPORT_AMOUNT_SELECT } from '@/lib/metrics'
+import { parseCoreAmounts, parseReportPayments, parseSaleItems, parseInventoryUsage } from '@/lib/report-payments'
+import { todayStr, addDaysStr, parseDateStr } from '@/lib/time'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = 'America/Los_Angeles'
+import { storeTimezone } from '@/lib/time'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,11 +30,11 @@ export async function POST(req: Request) {
     if (!perms.reports.submit) return NextResponse.json({ error: 'Permission denied' }, { status: 403 })
 
     const body = await req.json()
-    const { store_id, cash_amount, card_amount, expenses_amount, payouts_amount, report_date, category_id, time_in, time_out, notes, imageUrls, sale_items, inventory_usage } = body
+    const { store_id, report_date, time_in, time_out, notes, imageUrls, sale_items, inventory_usage } = body
 
     const memberships = await prisma.storeMember.findMany({
         where: { user_id: session.user.id, status: 'Active' },
-        select: { store_id: true }
+        select: { store_id: true, store: { select: { timezone: true } } }
     })
 
     if (memberships.length === 0) {
@@ -45,24 +49,53 @@ export async function POST(req: Request) {
     }
     const storeId = finalStoreId
 
-    if (cash_amount === undefined || card_amount === undefined) {
-        return NextResponse.json({ error: 'Cash and Card amounts are required' }, { status: 400 })
+    // Store must be active and in the actor's company (membership alone is
+    // not proof after a transfer/deactivation).
+    const targetStore = await prisma.store.findFirst({
+        where: { id: storeId, company_id: session.user.companyId, status: 'Active' }
+    })
+    if (!targetStore) {
+        return NextResponse.json({ error: 'Store not found, inactive, or unauthorized' }, { status: 404 })
     }
 
-    const total = Number(cash_amount) + Number(card_amount)
-    const netCash = Number(cash_amount) - (Number(expenses_amount) || 0) - (Number(payouts_amount) || 0)
+    // All amounts validated via parseMoney (integer cents); omitted payment
+    // fields default to 0 so old clients keep working. total_amount stores
+    // GROSS revenue = cash + card + digital payments (lib/metrics).
+    const core = parseCoreAmounts(body)
+    if (!core.ok) return NextResponse.json({ error: core.error }, { status: 400 })
+    const payments = parseReportPayments(body)
+    if (!payments.ok) return NextResponse.json({ error: payments.error }, { status: 400 })
+    const saleItems = parseSaleItems(sale_items)
+    if (!saleItems.ok) return NextResponse.json({ error: saleItems.error }, { status: 400 })
+    const inventoryUsage = parseInventoryUsage(inventory_usage)
+    if (!inventoryUsage.ok) return NextResponse.json({ error: inventoryUsage.error }, { status: 400 })
+    if (inventoryUsage.usage && inventoryUsage.usage.length > 0) {
+        const items = await prisma.inventoryItem.findMany({
+            where: { id: { in: inventoryUsage.usage.map(u => u.item_id) }, store_id: storeId },
+            select: { id: true }
+        })
+        if (items.length !== new Set(inventoryUsage.usage.map(u => u.item_id)).size) {
+            return NextResponse.json({ error: 'Inventory item not found for this store' }, { status: 400 })
+        }
+    }
+    const { cash, card, expenses, payouts } = core.values
+    const total = grossRevenue({ cash_amount: cash, card_amount: card, ...payments.values })
+    const netCash = fromCents(toCents(cash) - toCents(expenses) - toCents(payouts))
 
-    const nowTz = dayjs().tz(TIMEZONE)
-    const todayStr = nowTz.format('YYYY-MM-DD')
-    const yesterdayStr = nowTz.subtract(1, 'day').format('YYYY-MM-DD')
+    // Today/yesterday in the STORE's timezone (lib/time), not hard-coded LA.
+    const storeTodayStr = todayStr(targetStore)
+    const yesterdayStr = addDaysStr(storeTodayStr, -1)
 
-    const targetDateStr = report_date ? String(report_date).split('T')[0] : todayStr
+    const targetDateStr = report_date ? String(report_date).split('T')[0] : storeTodayStr
+    if (!parseDateStr(targetDateStr)) {
+        return NextResponse.json({ error: 'report_date must be a valid YYYY-MM-DD date.' }, { status: 400 })
+    }
     
     // Explicitly construct purely local Date object at midnight to avoid timezone shifting
     // E.g., Date("2026-03-07T00:00:00") aligns nicely with Prisma db.Date insertions
     const reportDateObj = new Date(`${targetDateStr}T00:00:00`)
 
-    if (targetDateStr !== todayStr && targetDateStr !== yesterdayStr) {
+    if (targetDateStr !== storeTodayStr && targetDateStr !== yesterdayStr) {
         return NextResponse.json({ error: 'You may only submit reports for Today or Yesterday. Please contact an Administrator.' }, { status: 400 })
     }
 
@@ -94,31 +127,28 @@ export async function POST(req: Request) {
                     assignees: {
                         connect: { id: session.user.id }
                     },
-                    cash_amount: Number(cash_amount),
-                    card_amount: Number(card_amount),
-                    expenses_amount: Number(expenses_amount) || 0,
-                    payouts_amount: Number(payouts_amount) || 0,
+                    cash_amount: cash,
+                    card_amount: card,
+                    expenses_amount: expenses,
+                    payouts_amount: payouts,
+                    ...payments.values,
+                    cash_denominations: payments.denominations && Object.keys(payments.denominations).length > 0
+                        ? payments.denominations : undefined,
                     total_amount: total,
                     time_in: time_in || null,
                     time_out: time_out || null,
                     notes: notes || null,
                     status: 'Submitted',
-                    sale_items: sale_items && sale_items.length > 0 ? {
-                        create: sale_items.map((item: any) => ({
-                            category: item.category,
-                            description: item.description,
-                            quantity: Number(item.quantity) || 1,
-                            unit_price: Number(item.unit_price) || 0
-                        }))
+                    sale_items: saleItems.items && saleItems.items.length > 0 ? {
+                        create: saleItems.items
                     } : undefined
                 }
             })
 
-            // Process Inventory Usage
-            if (inventory_usage && inventory_usage.length > 0) {
-                for (const usage of inventory_usage) {
-                    const qty = Number(usage.quantity) || 0
-                    if (qty <= 0) continue
+            // Process Inventory Usage (items verified to belong to this store)
+            if (inventoryUsage.usage && inventoryUsage.usage.length > 0) {
+                for (const usage of inventoryUsage.usage) {
+                    const qty = usage.quantity
 
                     await tx.inventoryUsage.create({
                         data: {
@@ -150,17 +180,17 @@ export async function POST(req: Request) {
                     action: 'REPORT_CREATE',
                     entity: 'DailyReport',
                     entity_id: newReport.id,
-                    details: JSON.stringify({ cash: newReport.cash_amount, card: newReport.card_amount, total: newReport.total_amount })
+                    details: JSON.stringify({ cash: newReport.cash_amount, card: newReport.card_amount, digital: fromCents(digitalPaymentsCents(newReport)), total: newReport.total_amount, refunds: newReport.refunds, tax_collected: newReport.tax_collected, tips: newReport.tips })
                 }
             })
 
-            const store = await tx.store.findUnique({ where: { id: storeId } })
             sendDailySummary({
-                storeName: store?.name || 'Unknown Store',
+                storeName: targetStore.name,
                 reportDate: reportDateObj.toLocaleDateString('en-US', { timeZone: 'UTC' }),
                 netCash,
-                cardAmount: Number(card_amount),
-                totalDeposit: total,
+                cardAmount: card,
+                // Deposit = net cash + card + digital (gross minus expenses/payouts).
+                totalDeposit: fromCents(toCents(netCash) + toCents(card) + digitalPaymentsCents(payments.values)),
                 notes: notes || null
             })
 
@@ -191,8 +221,8 @@ export async function GET(req: Request) {
     if (!perms.reports.view_history) return NextResponse.json({ error: 'Permission denied' }, { status: 403 })
 
     const { searchParams } = new URL(req.url)
-    const limit = searchParams.get('limit') ? Number(searchParams.get('limit')) : 30 // default 30 days
-    const page = searchParams.get('page') ? Number(searchParams.get('page')) : 1
+    const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || 30))
+    const page = Math.max(1, Number(searchParams.get('page')) || 1)
     const targetStoreId = searchParams.get('store_id') || req.headers.get('cookie')?.split('; ').find(row => row.startsWith('activeStoreId='))?.split('=')[1]
 
     const memberships = await prisma.storeMember.findMany({
@@ -217,6 +247,7 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: 'Store not found' }, { status: 404 })
     }
 
+    const TIMEZONE = storeTimezone(store)
     const nowTz = dayjs().tz(TIMEZONE)
     const SYSTEM_EPOCH = dayjs.tz('2026-03-01T00:00:00', TIMEZONE)
     const monthStart = nowTz.startOf('month')
@@ -259,11 +290,10 @@ export async function GET(req: Request) {
             select: {
                 id: true,
                 report_date: true,
-                cash_amount: true,
-                card_amount: true,
+                ...REPORT_AMOUNT_SELECT,
                 total_amount: true,
-                expenses_amount: true,
-                payouts_amount: true,
+                cash_float: true,
+                cash_denominations: true,
                 status: true,
                 staff_edit_count: true,
                 store: {
@@ -301,7 +331,7 @@ export async function GET(req: Request) {
             const r = reportMap.get(dateStr)
             return { 
                 ...r, 
-                total_amount: Number(r.cash_amount || 0) + Number(r.card_amount || 0),
+                total_amount: fromCents(grossRevenueCents(r)), // gross incl. digital
                 admin_expenses_amount: adminExp 
             }
         }

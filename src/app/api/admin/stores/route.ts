@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { isValidTimezone } from '@/lib/time'
+import { validateStoreTimeSettings } from '@/lib/store-settings'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,6 +29,7 @@ export async function GET(req: Request) {
 
     const stores = await prisma.store.findMany({
         where,
+        take: 500,
         orderBy: { createdAt: 'desc' },
         include: {
             _count: {
@@ -48,11 +51,17 @@ export async function POST(req: Request) {
     if (session?.user?.role !== 'Admin') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const body = await req.json()
-    const { name, address, city, state, zip_code, block, max_members, status, operating_hours } = body
+    const { name, address, city, state, zip_code, block, max_members, status, operating_hours, timezone } = body
 
     if (!name || !address || !city || !state || !zip_code) {
         return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
+    if (timezone !== undefined && !isValidTimezone(timezone)) {
+        return NextResponse.json({ error: 'timezone must be a valid IANA timezone' }, { status: 400 })
+    }
+
+    const timeSettings = validateStoreTimeSettings(body)
+    if (!timeSettings.ok) return NextResponse.json({ error: timeSettings.error }, { status: 400 })
 
     const store = await prisma.store.create({
         data: {
@@ -65,7 +74,8 @@ export async function POST(req: Request) {
             block: block || null,
             max_members: Number(max_members) || 3,
             status: status || 'Active',
-            operating_hours: operating_hours || undefined
+            operating_hours: operating_hours || undefined,
+            ...timeSettings.value
         }
     })
 

@@ -12,6 +12,7 @@ export async function GET() {
     try {
         const categories = await prisma.category.findMany({
             where: { company_id: session.user.companyId },
+            take: 500,
             orderBy: { name: 'asc' },
             include: {
                 _count: {

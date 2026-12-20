@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { clampPagination } from '@/lib/pagination'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,15 +19,28 @@ export async function GET(req: Request) {
         let where: any = { store: { company_id: session.user.companyId } }
         if (store_id) where.store_id = store_id
 
-        const inventory = await prisma.inventoryItem.findMany({
-            where,
-            include: {
-                store: { select: { id: true, name: true } }
-            },
-            orderBy: [{ store_id: 'asc' }, { category: 'asc' }, { name: 'asc' }]
-        })
+        // Optional server pagination (?page=&limit=, limit ≤ 200). Without
+        // params the list is capped at 1000 rows (the UI filters/searches
+        // client-side over the loaded set).
+        const paginated = searchParams.has('page') || searchParams.has('limit')
+        const { page, limit, skip } = clampPagination(searchParams, { defaultLimit: 100, maxLimit: 200 })
+        const [total, inventory] = await prisma.$transaction([
+            prisma.inventoryItem.count({ where }),
+            prisma.inventoryItem.findMany({
+                where,
+                ...(paginated ? { skip, take: limit } : { take: 1000 }),
+                include: {
+                    store: { select: { id: true, name: true } }
+                },
+                orderBy: [{ store_id: 'asc' }, { category: 'asc' }, { name: 'asc' }]
+            }),
+        ])
 
-        return NextResponse.json({ success: true, data: inventory })
+        return NextResponse.json({
+            success: true,
+            data: inventory,
+            pagination: { total, page: paginated ? page : 1, totalPages: Math.ceil(total / (paginated ? limit : 1000)) },
+        })
     } catch (error: any) {
         console.error('Failed to fetch inventory:', error)
         return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 })

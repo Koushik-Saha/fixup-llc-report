@@ -2,14 +2,7 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
-import dayjs from 'dayjs'
-import utc from 'dayjs/plugin/utc'
-import timezone from 'dayjs/plugin/timezone'
-
-dayjs.extend(utc)
-dayjs.extend(timezone)
-
-const TIMEZONE = 'America/Los_Angeles'
+import { dateOnlyUtc, parseDateStr } from '@/lib/time'
 
 export const dynamic = 'force-dynamic'
 
@@ -72,8 +65,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ userId: 
     }
 
     // Fetch reports where this user is an assignee in the date range
-    const startDate = dayjs.tz(`${startDateStr}T00:00:00`, TIMEZONE).toDate()
-    const endDate = dayjs.tz(`${endDateStr}T23:59:59`, TIMEZONE).toDate()
+    if (!parseDateStr(startDateStr) || !parseDateStr(endDateStr)) {
+        return NextResponse.json({ error: 'startDate/endDate must be YYYY-MM-DD' }, { status: 400 })
+    }
+    // report_date is @db.Date: date-only UTC bounds (lib/time)
+    const startDate = dateOnlyUtc(startDateStr)
+    const endDate = dateOnlyUtc(endDateStr)
 
     const reports = await prisma.dailyReport.findMany({
         where: {

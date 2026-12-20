@@ -20,6 +20,8 @@ export default function AnomaliesDashboard() {
     const [anomalies, setAnomalies] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [statusFilter, setStatusFilter] = useState("Open")
+    const [snoozedFilter, setSnoozedFilter] = useState("exclude")
+    const [serverGroups, setServerGroups] = useState<any[] | null>(null)
     const [severityFilter, setSeverityFilter] = useState("All")
     const [selected, setSelected] = useState<string[]>([])
     const [bulkWorking, setBulkWorking] = useState(false)
@@ -34,19 +36,21 @@ export default function AnomaliesDashboard() {
         const params = new URLSearchParams({
             page: page.toString(),
             limit: limit.toString(),
-            status: statusFilter
+            status: statusFilter,
+            snoozed: snoozedFilter
         })
 
         fetch(`/api/admin/anomalies?${params.toString()}`)
             .then(res => res.json())
             .then(data => {
                 setAnomalies(data.data || [])
+                setServerGroups(Array.isArray(data.groups) ? data.groups : null)
                 setSelected([])
                 setPagination(data.pagination || { total: 0, page: 1, totalPages: 1 })
             })
             .catch(() => toast.error("Failed to fetch anomalies"))
             .finally(() => setLoading(false))
-    }, [page, limit, statusFilter])
+    }, [page, limit, statusFilter, snoozedFilter])
 
     useEffect(() => {
         if (session) fetchAnomalies()
@@ -72,6 +76,26 @@ export default function AnomaliesDashboard() {
         }
     }
 
+    const snooze = async (id: string, days: number | null) => {
+        const loadingToast = toast.loading(days ? `Snoozing for ${days} day${days === 1 ? '' : 's'}...` : "Unsnoozing...")
+        try {
+            const res = await fetch(`/api/admin/anomalies/${id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ snooze_days: days })
+            })
+            if (res.ok) {
+                toast.success(days ? `Snoozed for ${days} day${days === 1 ? '' : 's'}` : "Unsnoozed", { id: loadingToast })
+                fetchAnomalies()
+            } else {
+                const err = await res.json().catch(() => ({}))
+                toast.error(err.error || "Failed to snooze", { id: loadingToast })
+            }
+        } catch {
+            toast.error("Network error", { id: loadingToast })
+        }
+    }
+
     const getTypeLabel = (type: string) => {
         switch (type) {
             case 'CASH_VARIANCE': return { label: 'Discrepancy', color: 'bg-orange-100 text-orange-800 border-orange-200' }
@@ -87,14 +111,17 @@ export default function AnomaliesDashboard() {
         return '🟩 Low'
     }
 
-    // Severity filter + store/day grouping operate on the loaded page: the API
-    // has no severity/grouping parameters, so counts below are page-scoped
-    // (the pagination total is the full count for the chosen status).
+    // Severity filter is page-scoped; store/day grouping comes from the
+    // server over the full filtered set (page-scoped fallback if absent).
     const visible = severityFilter === 'All'
         ? anomalies
         : anomalies.filter(a => a.severity === severityFilter)
 
-    const groups = (() => {
+    const groups = serverGroups ? serverGroups.map(g => ({
+        store: g.store,
+        day: dayjs.utc(g.day).format('ddd, MMM D, YYYY'),
+        count: g.count, high: g.high, open: g.open,
+    })) : (() => {
         const map = new Map<string, { store: string; day: string; count: number; high: number; open: number }>()
         for (const a of visible) {
             const store = a.report?.store?.name || 'Unknown Store'
@@ -113,8 +140,7 @@ export default function AnomaliesDashboard() {
     const toggleSelected = (id: string) =>
         setSelected(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
 
-    // Bulk acknowledge = Open -> Investigating via the existing per-item PATCH.
-    // There is no snooze status in the API, so this is the honest equivalent.
+    // Bulk acknowledge = Open -> Investigating via the per-item PATCH.
     const bulkAcknowledge = async () => {
         if (selected.length === 0 || bulkWorking) return
         setBulkWorking(true)
@@ -179,6 +205,19 @@ export default function AnomaliesDashboard() {
                         <option value="Low">🟩 Low</option>
                     </select>
                 </div>
+                <div className="w-full sm:w-56">
+                    <label htmlFor="anomaly-snoozed" className="block text-xs font-semibold text-gray-600 mb-1 uppercase tracking-wider">Snoozed</label>
+                    <select
+                        id="anomaly-snoozed"
+                        className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-purple-500 focus:border-purple-500"
+                        value={snoozedFilter}
+                        onChange={(e) => { setSnoozedFilter(e.target.value); setPage(1) }}
+                    >
+                        <option value="exclude">Active (hide snoozed)</option>
+                        <option value="only">Snoozed only</option>
+                        <option value="include">Include snoozed</option>
+                    </select>
+                </div>
                 <div className="flex flex-col gap-1">
                     <button
                         type="button"
@@ -188,14 +227,14 @@ export default function AnomaliesDashboard() {
                     >
                         {bulkWorking ? 'Acknowledging…' : `Acknowledge selected (${selected.length})`}
                     </button>
-                    <span className="text-xs text-gray-600">Snooze isn&apos;t available yet — acknowledge moves Open → Investigating.</span>
+                    <span className="text-xs text-gray-600">Acknowledge moves Open → Investigating. Snooze hides an anomaly for 1 or 7 days.</span>
                 </div>
             </div>
 
             {/* Store/day digest for the loaded page */}
             {!loading && groups.length > 0 && (
                 <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-                    <h3 className="text-sm font-bold text-gray-800">Grouped by store &amp; day <span className="font-medium text-gray-600">(this page: {visible.length} of {pagination.total} total)</span></h3>
+                    <h3 className="text-sm font-bold text-gray-800">Grouped by store &amp; day <span className="font-medium text-gray-600">({serverGroups ? `all ${pagination.total} matching` : `this page: ${visible.length} of ${pagination.total} total`})</span></h3>
                     <ul className="mt-2 flex flex-wrap gap-2">
                         {groups.map(g => (
                             <li key={`${g.store}|${g.day}`} className="rounded-full bg-purple-50 border border-purple-100 px-3 py-1 text-xs font-medium text-purple-900">
@@ -293,6 +332,11 @@ export default function AnomaliesDashboard() {
                                             }`}>
                                                 {anomaly.status === 'Open' ? '🔴 Open' : anomaly.status === 'Investigating' ? '🔍 Investigating' : anomaly.status === 'Resolved' ? '✅ Resolved' : '⚪ Dismissed'}
                                             </span>
+                                            {anomaly.snoozed_until && new Date(anomaly.snoozed_until) > new Date() && (
+                                                <div className="mt-1 text-xs font-medium text-indigo-700">
+                                                    💤 Snoozed until {dayjs(anomaly.snoozed_until).format('MMM D, h:mm A')}
+                                                </div>
+                                            )}
                                         </td>
                                         <td className="px-6 py-5 text-right whitespace-nowrap">
                                             {anomaly.status !== 'Resolved' && anomaly.status !== 'Dismissed' && (
@@ -308,6 +352,20 @@ export default function AnomaliesDashboard() {
                                                     <button onClick={() => updateStatus(anomaly.id, 'Dismissed')} className="text-xs text-gray-500 hover:text-rose-600 font-medium px-3 py-1 transition">
                                                         Dismiss
                                                     </button>
+                                                    {anomaly.snoozed_until && new Date(anomaly.snoozed_until) > new Date() ? (
+                                                        <button onClick={() => snooze(anomaly.id, null)} className="text-xs bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded font-bold transition w-full sm:w-auto text-center">
+                                                            Unsnooze
+                                                        </button>
+                                                    ) : (
+                                                        <div className="flex gap-2">
+                                                            <button onClick={() => snooze(anomaly.id, 1)} className="text-xs bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded font-bold transition text-center">
+                                                                Snooze 1d
+                                                            </button>
+                                                            <button onClick={() => snooze(anomaly.id, 7)} className="text-xs bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded font-bold transition text-center">
+                                                                Snooze 7d
+                                                            </button>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             )}
                                             {(anomaly.status === 'Resolved' || anomaly.status === 'Dismissed') && (

@@ -9,11 +9,12 @@ import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
 import { formatMoney } from "@/lib/money"
+import { DEFAULT_TIMEZONE } from "@/lib/time"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = "America/Los_Angeles"
+const TIMEZONE = DEFAULT_TIMEZONE // company default from lib/time; per-store tz applies server-side / via API payloads
 
 function parseHours(t: string | null | undefined): number | null {
     if (!t) return null
@@ -100,7 +101,7 @@ function TodaysReportsContent() {
             const res = await fetch('/api/admin/reports/bulk-verify', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reportIds: selectedReports }) })
             const data = await res.json()
             if (!res.ok) throw new Error(data.error || 'Failed')
-            toast.success(`Verified ${data.count} report${data.count === 1 ? '' : 's'}!`); setSelectedReports([]); fetchReports()
+            toast.success(`Verified ${data.count} report${data.count === 1 ? '' : 's'}!${data.skippedLockedCount ? ` ${data.skippedLockedCount} period-locked skipped.` : ''}`); setSelectedReports([]); fetchReports()
         } catch (err: any) { toast.error(err.message) } finally { setVerifying(false) }
     }
 

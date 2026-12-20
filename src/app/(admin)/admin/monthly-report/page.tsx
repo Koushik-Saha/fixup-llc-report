@@ -8,11 +8,13 @@ import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
 import { formatMoney } from "@/lib/money"
+import { grossRevenue } from "@/lib/metrics"
+import { DEFAULT_TIMEZONE } from "@/lib/time"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = "America/Los_Angeles"
+const TIMEZONE = DEFAULT_TIMEZONE // company default from lib/time; per-store tz applies server-side / via API payloads
 
 type ReportRow = {
     id: string
@@ -240,7 +242,7 @@ function MonthlyReportContent() {
             {/* Summary Cards */}
             {summary && data.length > 0 && (() => {
                 const submittedReports = data.filter(r => r.status !== 'Missing');
-                const tRevenue = submittedReports.reduce((s, r) => s + (Number(r.cash_amount || 0) + Number(r.card_amount || 0)), 0);
+                const tRevenue = submittedReports.reduce((s, r) => s + grossRevenue(r), 0);
                 const tCash = submittedReports.reduce((s, r) => s + Number(r.cash_amount || 0), 0);
                 const tCard = submittedReports.reduce((s, r) => s + Number(r.card_amount || 0), 0);
                 // Total expenses = staff day expenses + payouts + approved admin manual expenses
@@ -317,7 +319,7 @@ function MonthlyReportContent() {
                                             const isFiltered = (startDate && dateStr < startDate) || (endDate && dateStr > endDate)
 
                                             const hasReport = !!row && row.status !== 'Missing'
-                                            const tRevenue = hasReport ? (Number(row.cash_amount || 0) + Number(row.card_amount || 0)) : 0
+                                            const tRevenue = hasReport ? grossRevenue(row) : 0
                                             const tCash = hasReport ? Number(row.cash_amount || 0) : 0
                                             const tCard = hasReport ? Number(row.card_amount || 0) : 0
                                             const tExp = (hasReport ? (Number(row.expenses_amount || 0) + Number(row.payouts_amount || 0)) : 0) + (row ? Number(row.admin_expenses_amount || 0) : 0)
@@ -446,7 +448,7 @@ function MonthlyReportContent() {
                                                 {dayjs.utc(row.report_date).format('ddd, M/D/YYYY')}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-right font-black text-indigo-700">
-                                                {!isMissing ? `${formatMoney((Number(row.cash_amount || 0) + Number(row.card_amount || 0)))}` : <span className="text-gray-600">—</span>}
+                                                {!isMissing ? `${formatMoney(grossRevenue(row))}` : <span className="text-gray-600">—</span>}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-right text-slate-600 font-medium">
                                                 {!isMissing ? `${formatMoney(Number(row.cash_amount || 0))}` : <span className="text-gray-600">—</span>}
@@ -458,7 +460,7 @@ function MonthlyReportContent() {
                                                 {!isMissing || (row.admin_expenses_amount || 0) > 0 ? formatMoney((!isMissing ? Number(row.expenses_amount || 0) + Number(row.payouts_amount || 0) : 0) + Number(row.admin_expenses_amount || 0)) : <span className="text-gray-600">—</span>}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-right font-black text-emerald-700 underline decoration-emerald-200">
-                                                {!isMissing || (row.admin_expenses_amount || 0) > 0 ? formatMoney((!isMissing ? Number(row.cash_amount || 0) + Number(row.card_amount || 0) : 0) - ((!isMissing ? Number(row.expenses_amount || 0) + Number(row.payouts_amount || 0) : 0) + Number(row.admin_expenses_amount || 0))) : <span className="text-gray-600 font-normal">—</span>}
+                                                {!isMissing || (row.admin_expenses_amount || 0) > 0 ? formatMoney((!isMissing ? grossRevenue(row) : 0) - ((!isMissing ? Number(row.expenses_amount || 0) + Number(row.payouts_amount || 0) : 0) + Number(row.admin_expenses_amount || 0))) : <span className="text-gray-600 font-normal">—</span>}
                                             </td>
                                             <td className="px-5 py-3 text-sm text-gray-500">
                                                 {row.submitted_by?.name || <span className="italic text-gray-300">—</span>}
@@ -511,7 +513,7 @@ function MonthlyReportContent() {
                                 <tr>
                                     <td className="px-5 py-4 text-sm font-black text-slate-700 uppercase tracking-wider">Monthly Totals</td>
                                     <td className="px-5 py-4 text-sm text-right font-black text-indigo-800">
-                                        {formatMoney(data.reduce((s, r) => s + (r.status !== 'Missing' ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)) : 0), 0))}
+                                        {formatMoney(data.reduce((s, r) => s + (r.status !== 'Missing' ? grossRevenue(r) : 0), 0))}
                                     </td>
                                     <td className="px-5 py-4 text-sm text-right font-black text-slate-700">
                                         {formatMoney(data.reduce((s, r) => s + (r.status !== 'Missing' ? Number(r.cash_amount || 0) : 0), 0))}
@@ -523,7 +525,7 @@ function MonthlyReportContent() {
                                         {formatMoney(data.reduce((s, r) => s + (r.status !== 'Missing' ? (Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0)) : 0) + Number(r.admin_expenses_amount || 0), 0))}
                                     </td>
                                     <td className="px-5 py-4 text-sm text-right font-black text-emerald-800">
-                                        {formatMoney(data.reduce((s, r) => s + ((r.status !== 'Missing' ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)) : 0) - ((r.status !== 'Missing' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0))), 0))}
+                                        {formatMoney(data.reduce((s, r) => s + ((r.status !== 'Missing' ? grossRevenue(r) : 0) - ((r.status !== 'Missing' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0))), 0))}
                                     </td>
                                     <td colSpan={3} />
                                 </tr>

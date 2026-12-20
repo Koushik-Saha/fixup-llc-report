@@ -103,13 +103,13 @@ export default function AdminDashboardPage() {
                     <p className="text-xs text-gray-600 mt-2">Mon – Today</p>
                 </div>
                 <div className="bg-white rounded-xl shadow border-t-4 border-green-500 p-5">
-                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">This Month Gross Revenue (cash+card)</p>
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">This Month Gross Revenue (cash+card+digital)</p>
                     <p className="text-2xl font-black text-green-700 mt-1">{fmt(kpi.monthRevenue)}</p>
                     <div className="mt-2 flex gap-2 text-xs text-gray-500">
                         <span className="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-medium">Net Cash {fmt(kpi.monthCash)}</span>
                         <span className="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-medium">Card {fmt(kpi.monthCard)}</span>
                     </div>
-                    <p className="text-xs text-gray-600 mt-2">Gross = cash + card, before expenses</p>
+                    <p className="text-xs text-gray-600 mt-2">Gross = cash + card + digital payments, before expenses</p>
                 </div>
                 <div className="bg-white rounded-xl shadow border-t-4 border-red-500 p-5">
                     <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Monthly Expenses</p>

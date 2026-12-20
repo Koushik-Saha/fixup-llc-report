@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { fromCents } from '@/lib/money'
+import { grossRevenueCents, digitalPaymentsCents } from '@/lib/metrics'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
@@ -9,7 +11,7 @@ import timezone from 'dayjs/plugin/timezone'
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = 'America/Los_Angeles'
+import { storeTimezone } from '@/lib/time'
 
 function parseHours(t: string | null | undefined): number | null {
     if (!t) return null
@@ -35,7 +37,7 @@ export async function GET(req: Request) {
     // Fetch all active store memberships for this user
     const memberships = await prisma.storeMember.findMany({
         where: { user_id: userId, status: 'Active' },
-        include: { store: { select: { id: true, name: true, createdAt: true } } },
+        include: { store: { select: { id: true, name: true, createdAt: true, timezone: true, report_cutoff_time: true, report_grace_minutes: true } } },
         orderBy: { assigned_at: 'desc' }
     })
 
@@ -56,6 +58,7 @@ export async function GET(req: Request) {
     
     const assignedStores = memberships.map(m => ({ id: m.store.id, name: m.store.name }))
 
+    const TIMEZONE = storeTimezone(activeMembership.store)
     const nowTz = dayjs().tz(TIMEZONE)
     const todayStr = nowTz.format('YYYY-MM-DD')
     const todayObj = new Date(`${todayStr}T00:00:00.000Z`)
@@ -70,7 +73,7 @@ export async function GET(req: Request) {
     // Today's report
     const todayReport = await prisma.dailyReport.findFirst({
         where: { store_id: storeId, report_date: todayObj, deleted_at: null },
-        select: { id: true, status: true, cash_amount: true, card_amount: true, total_amount: true }
+        select: { id: true, status: true, cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true, total_amount: true }
     })
 
     // All month reports for this store (for matching stats with monthly report)
@@ -85,7 +88,7 @@ export async function GET(req: Request) {
                 id: true,
                 report_date: true,
                 cash_amount: true,
-                card_amount: true,
+                card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true,
                 total_amount: true,
                 expenses_amount: true,
                 payouts_amount: true,
@@ -127,10 +130,11 @@ export async function GET(req: Request) {
     // Totals logic same as admin
     const adminTotalExp = adminExpenses.reduce((s, e) => s + Number(e.amount), 0)
     
-    // Revenue = cash + card from submitted reports
+    // Revenue = gross (cash + card + digital) from submitted reports
     const totalCashAmount = monthReports.reduce((s, r) => s + Number(r.cash_amount || 0), 0)
     const totalCardAmount = monthReports.reduce((s, r) => s + Number(r.card_amount || 0), 0)
-    const totalRevenue = totalCashAmount + totalCardAmount
+    const totalDigitalAmount = monthReports.reduce((s, r) => s + fromCents(digitalPaymentsCents(r)), 0)
+    const totalRevenue = monthReports.reduce((s, r) => s + fromCents(grossRevenueCents(r)), 0)
 
     // Expenses = report expenses + report payouts + ALL admin expenses
     const totalExpenses = monthReports.reduce((s, r) => s + Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0), 0) + adminTotalExp
@@ -166,10 +170,13 @@ export async function GET(req: Request) {
     return NextResponse.json({
         storeName,
         storeId,
+        timezone: TIMEZONE,
         assignedStores,
         today: {
             dateLabel: nowTz.format('dddd, MMMM D'),
             report: todayReport
+                ? { ...todayReport, total_amount: fromCents(grossRevenueCents(todayReport)) }
+                : null
         },
         month: {
             label: nowTz.format('MMMM YYYY'),
@@ -179,6 +186,7 @@ export async function GET(req: Request) {
             totalHours: Math.round(totalHours * 10) / 10,
             totalCash: totalCashAmount,
             totalCard: totalCardAmount,
+            totalDigital: totalDigitalAmount,
             totalRevenue,
             totalExpenses,
             balance,

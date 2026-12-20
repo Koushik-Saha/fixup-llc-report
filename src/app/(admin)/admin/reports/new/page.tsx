@@ -7,11 +7,14 @@ import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
 import { formatMoney } from "@/lib/money"
+import PaymentMethodsFields, { digitalTotal } from "@/components/PaymentMethodsFields"
+import { emptyPaymentFormState, paymentPayload } from "@/lib/report-payments"
+import { DEFAULT_TIMEZONE } from "@/lib/time"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = "America/Los_Angeles"
+const TIMEZONE = DEFAULT_TIMEZONE // company default from lib/time; per-store tz applies server-side / via API payloads
 
 function SubmitReportForm() {
     const router = useRouter()
@@ -29,6 +32,7 @@ function SubmitReportForm() {
     const [card, setCard] = useState<number | "">("")
     const [expenses, setExpenses] = useState<number | "">("")
     const [payouts, setPayouts] = useState<number | "">("")
+    const [payments, setPayments] = useState(emptyPaymentFormState)
     const [timeIn, setTimeIn] = useState<string>("")
     const [timeOut, setTimeOut] = useState<string>("")
     const [reportDate, setReportDate] = useState<string>(paramDate)
@@ -41,7 +45,8 @@ function SubmitReportForm() {
     const [saleItems, setSaleItems] = useState<{ category: string, description: string, quantity: number, unit_price: number | '' }[]>([])
 
     const netCash = (Number(cash) || 0) - (Number(expenses) || 0) - (Number(payouts) || 0)
-    const total = netCash + (Number(card) || 0)
+    const gross = (Number(cash) || 0) + (Number(card) || 0) + digitalTotal(payments)
+    const total = netCash + (Number(card) || 0) + digitalTotal(payments)
 
     useEffect(() => {
         fetch('/api/admin/stores')
@@ -151,6 +156,7 @@ function SubmitReportForm() {
                 card_amount: Number(card),
                 expenses_amount: Number(expenses),
                 payouts_amount: Number(payouts),
+                ...paymentPayload(payments),
                 report_date: reportDate,
                 time_in: timeIn.trim(),
                 time_out: timeOut.trim(),
@@ -233,8 +239,8 @@ function SubmitReportForm() {
                 <div>
                     <label className="block text-sm font-medium text-gray-700">Cash Amount ($)</label>
                     <input
-                        type="number" step="0.01" min="0" required
-                        className="mt-1 block w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
+                        type="number" inputMode="decimal" step="0.01" min="0" required
+                        className="mt-1 block w-full px-4 py-3 min-h-[52px] bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
                         value={cash}
                         onChange={e => setCash(e.target.value === "" ? "" : Number(e.target.value))}
                     />
@@ -243,8 +249,8 @@ function SubmitReportForm() {
                 <div>
                     <label className="block text-sm font-medium text-gray-700">Card Amount ($)</label>
                     <input
-                        type="number" step="0.01" min="0" required
-                        className="mt-1 block w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
+                        type="number" inputMode="decimal" step="0.01" min="0" required
+                        className="mt-1 block w-full px-4 py-3 min-h-[52px] bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
                         value={card}
                         onChange={e => setCard(e.target.value === "" ? "" : Number(e.target.value))}
                     />
@@ -254,8 +260,8 @@ function SubmitReportForm() {
                     <div>
                         <label className="block text-sm font-medium text-gray-700">Expenses Amount ($)</label>
                         <input
-                            type="number" step="0.01" min="0"
-                            className="mt-1 block w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
+                            type="number" inputMode="decimal" step="0.01" min="0"
+                            className="mt-1 block w-full px-4 py-3 min-h-[52px] bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
                             value={expenses}
                             onChange={e => setExpenses(e.target.value === "" ? "" : Number(e.target.value))}
                         />
@@ -263,18 +269,24 @@ function SubmitReportForm() {
                     <div>
                         <label className="block text-sm font-medium text-gray-700">Payouts Amount ($)</label>
                         <input
-                            type="number" step="0.01" min="0"
-                            className="mt-1 block w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
+                            type="number" inputMode="decimal" step="0.01" min="0"
+                            className="mt-1 block w-full px-4 py-3 min-h-[52px] bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
                             value={payouts}
                             onChange={e => setPayouts(e.target.value === "" ? "" : Number(e.target.value))}
                         />
                     </div>
                 </div>
 
+                <PaymentMethodsFields value={payments} onChange={setPayments} netCash={netCash} />
+
                 <div className="bg-blue-50 p-4 rounded-lg border border-blue-100 space-y-2">
                     <div className="flex justify-between items-center text-sm font-semibold text-gray-700">
                         <span>Net Cash (Cash - Exp - Payouts)</span>
                         <span>{formatMoney(netCash)}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm font-semibold text-gray-700">
+                        <span>Gross Revenue (Cash + Card + Digital)</span>
+                        <span>{formatMoney(gross)}</span>
                     </div>
                     <div className="flex justify-between items-center text-xl font-bold">
                         <span className="text-blue-900">Total Deposit</span>
@@ -374,13 +386,15 @@ function SubmitReportForm() {
                     ></textarea>
                 </div>
 
+                <div className="sticky bottom-0 -mx-6 sm:-mx-8 px-6 sm:px-8 py-3 bg-white/95 backdrop-blur border-t border-gray-200">
                 <button
                     type="submit"
                     disabled={uploading}
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg shadow-md transition disabled:opacity-50"
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-4 min-h-[56px] text-lg rounded-lg shadow-md transition disabled:opacity-50"
                 >
                     {uploading ? "Uploading & Submitting..." : "Submit Report"}
                 </button>
+                </div>
             </form>
         </div>
     )

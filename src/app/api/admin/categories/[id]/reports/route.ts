@@ -13,8 +13,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         const { id } = await params
         const { searchParams } = new URL(req.url)
         
-        const limit = searchParams.get('limit') ? Number(searchParams.get('limit')) : 20
-        const page = searchParams.get('page') ? Number(searchParams.get('page')) : 1
+        const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || 20))
+        const page = Math.max(1, Number(searchParams.get('page')) || 1)
         const skip = (page - 1) * limit
         const status = searchParams.get('status')
         const startDateStr = searchParams.get('startDate')

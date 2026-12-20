@@ -2,14 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import prisma from '@/lib/prisma'
-import dayjs from 'dayjs'
-import utc from 'dayjs/plugin/utc'
-import timezone from 'dayjs/plugin/timezone'
-
-dayjs.extend(utc)
-dayjs.extend(timezone)
-
-const TIMEZONE = 'America/Los_Angeles'
+import { addDaysStr, dateOnlyUtc, parseDateStr } from '@/lib/time'
 
 // GET — fetch shifts for a given week + store
 export async function GET(req: Request) {
@@ -31,8 +24,12 @@ export async function GET(req: Request) {
     })
     if (!validStore) return NextResponse.json({ error: 'Unauthorized store access' }, { status: 403 })
 
-    const start = new Date(`${weekStart}T00:00:00.000Z`)
-    const end = new Date(`${dayjs(weekStart).add(6, 'day').format('YYYY-MM-DD')}T00:00:00.000Z`)
+    if (!parseDateStr(weekStart)) {
+        return NextResponse.json({ error: 'weekStart must be YYYY-MM-DD' }, { status: 400 })
+    }
+    // shift_date is @db.Date: date-only UTC bounds (store tz does not shift it)
+    const start = dateOnlyUtc(weekStart)
+    const end = dateOnlyUtc(addDaysStr(weekStart, 6))
 
     const [shifts, members] = await Promise.all([
         prisma.shiftSchedule.findMany({

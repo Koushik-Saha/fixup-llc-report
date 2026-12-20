@@ -4,6 +4,12 @@ import { useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import Link from "next/link"
 import toast from "react-hot-toast"
+import { DEFAULT_TIMEZONE } from "@/lib/time"
+
+const COMMON_TIMEZONES = [
+    "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York",
+    "America/Phoenix", "America/Anchorage", "Pacific/Honolulu", "UTC",
+]
 
 const defaultHours = {
     Monday: { isOpen: true, open: "10:00", close: "20:00" },
@@ -20,7 +26,7 @@ export default function EditStorePage({ params }: { params: Promise<{ id: string
     const { id } = use(params)
     const { data: session } = useSession()
     const isManager = session?.user?.role === 'Manager'
-    const [formData, setFormData] = useState<any>({ name: "", address: "", city: "", state: "", zip_code: "", block: "", max_members: 3, status: "Active", operating_hours: defaultHours })
+    const [formData, setFormData] = useState<any>({ name: "", address: "", city: "", state: "", zip_code: "", block: "", max_members: 3, status: "Active", operating_hours: defaultHours, timezone: DEFAULT_TIMEZONE, report_cutoff_time: "21:00", report_grace_minutes: 60 })
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
 
@@ -33,7 +39,10 @@ export default function EditStorePage({ params }: { params: Promise<{ id: string
                     address: data.address || "",
                     zip_code: data.zip_code || "",
                     block: data.block || "",
-                    operating_hours: data.operating_hours && Object.keys(data.operating_hours).length > 0 ? data.operating_hours : defaultHours
+                    operating_hours: data.operating_hours && Object.keys(data.operating_hours).length > 0 ? data.operating_hours : defaultHours,
+                    timezone: data.timezone || DEFAULT_TIMEZONE,
+                    report_cutoff_time: data.report_cutoff_time || "21:00",
+                    report_grace_minutes: data.report_grace_minutes ?? 60
                 })
                 setLoading(false)
             })
@@ -52,7 +61,8 @@ export default function EditStorePage({ params }: { params: Promise<{ id: string
             router.push("/admin/stores")
             router.refresh()
         } else {
-            toast.error("Failed to update store")
+            const err = await res.json().catch(() => ({}))
+            toast.error(err.error || "Failed to update store")
             setSaving(false)
         }
     }
@@ -102,6 +112,32 @@ export default function EditStorePage({ params }: { params: Promise<{ id: string
                     <div>
                         <label className="block text-sm font-medium text-gray-700">Max Members</label>
                         <input type="number" min="1" required className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500" value={formData.max_members} onChange={e => setFormData({ ...formData, max_members: Number(e.target.value) })} />
+                    </div>
+                </div>
+
+                <div className="pt-4 border-t border-gray-200 mt-6 !mb-2">
+                    <h3 className="text-lg font-semibold text-gray-800 mb-1">Reporting Clock</h3>
+                    <p className="text-sm text-gray-600 mb-4">
+                        &ldquo;Today&rdquo; and the missing-report deadline use this store&apos;s timezone.
+                        A report is Missing only after the cutoff time plus the grace period (store-local);
+                        before that it shows as Pending. The owner digest sends after the same cutoff.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                            <label htmlFor="store-timezone" className="block text-sm font-medium text-gray-700">Timezone (IANA)</label>
+                            <input id="store-timezone" type="text" required list="common-timezones" className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500" value={formData.timezone} onChange={e => setFormData({ ...formData, timezone: e.target.value })} placeholder={DEFAULT_TIMEZONE} />
+                            <datalist id="common-timezones">
+                                {COMMON_TIMEZONES.map(tz => <option key={tz} value={tz} />)}
+                            </datalist>
+                        </div>
+                        <div>
+                            <label htmlFor="store-cutoff" className="block text-sm font-medium text-gray-700">Report cutoff</label>
+                            <input id="store-cutoff" type="time" required className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500" value={formData.report_cutoff_time} onChange={e => setFormData({ ...formData, report_cutoff_time: e.target.value })} />
+                        </div>
+                        <div>
+                            <label htmlFor="store-grace" className="block text-sm font-medium text-gray-700">Grace (minutes)</label>
+                            <input id="store-grace" type="number" min="0" max="720" step="1" required className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500" value={formData.report_grace_minutes} onChange={e => setFormData({ ...formData, report_grace_minutes: Number(e.target.value) })} />
+                        </div>
                     </div>
                 </div>
 

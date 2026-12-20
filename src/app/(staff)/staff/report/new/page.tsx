@@ -8,10 +8,18 @@ import timezone from "dayjs/plugin/timezone"
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = "America/Los_Angeles"
+const TIMEZONE = DEFAULT_TIMEZONE // company default from lib/time; per-store tz applies server-side / via API payloads
 import Link from "next/link"
 import toast from "react-hot-toast"
 import { formatMoney } from "@/lib/money"
+import PaymentMethodsFields, { digitalTotal } from "@/components/PaymentMethodsFields"
+import { emptyPaymentFormState, paymentPayload } from "@/lib/report-payments"
+import {
+    enqueueSubmission, flushOfflineQueue, listQueuedSubmissions,
+    removeQueuedSubmission, retryQueuedSubmission, OFFLINE_QUEUE_EVENT,
+    type QueuedSubmission,
+} from "@/lib/offline-queue"
+import { DEFAULT_TIMEZONE } from "@/lib/time"
 
 export default function SubmitReportPage() {
     const router = useRouter()
@@ -19,6 +27,9 @@ export default function SubmitReportPage() {
     const [card, setCard] = useState<number | "">("")
     const [expenses, setExpenses] = useState<number | "">("")
     const [payouts, setPayouts] = useState<number | "">("")
+    const [payments, setPayments] = useState(emptyPaymentFormState)
+    const [queued, setQueued] = useState<QueuedSubmission[]>([])
+    const [isOnline, setIsOnline] = useState(true)
     const [timeIn, setTimeIn] = useState<string>("")
     const [timeOut, setTimeOut] = useState<string>("")
     function getLosAngelesToday() {
@@ -65,10 +76,34 @@ export default function SubmitReportPage() {
         }
 
         fetchData()
+
+        // Offline queue state: show queued/failed submissions, flush on reconnect.
+        const refreshQueue = () => setQueued(listQueuedSubmissions())
+        const handleOnline = () => {
+            setIsOnline(true)
+            flushOfflineQueue().then(result => {
+                refreshQueue()
+                if (result.sent > 0) toast.success(`Sent ${result.sent} queued report(s)`)
+            }).catch(() => refreshQueue())
+        }
+        const handleOffline = () => setIsOnline(false)
+        setIsOnline(navigator.onLine)
+        refreshQueue()
+        if (navigator.onLine) flushOfflineQueue().then(refreshQueue).catch(refreshQueue)
+        window.addEventListener('online', handleOnline)
+        window.addEventListener('offline', handleOffline)
+        window.addEventListener(OFFLINE_QUEUE_EVENT, refreshQueue)
+        return () => {
+            window.removeEventListener('online', handleOnline)
+            window.removeEventListener('offline', handleOffline)
+            window.removeEventListener(OFFLINE_QUEUE_EVENT, refreshQueue)
+        }
     }, [])
 
     const netCash = (Number(cash) || 0) - (Number(expenses) || 0) - (Number(payouts) || 0)
-    const total = netCash + (Number(card) || 0)
+    // Gross revenue = cash + card + digital; deposit = net cash + card + digital.
+    const gross = (Number(cash) || 0) + (Number(card) || 0) + digitalTotal(payments)
+    const total = netCash + (Number(card) || 0) + digitalTotal(payments)
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files) {
@@ -118,25 +153,42 @@ export default function SubmitReportPage() {
         setUploading(true)
         setError("")
 
+        const payload: Record<string, unknown> = {
+            cash_amount: Number(cash),
+            card_amount: Number(card),
+            expenses_amount: Number(expenses),
+            payouts_amount: Number(payouts),
+            ...paymentPayload(payments),
+            report_date: reportDate,
+            time_in: timeIn.trim(),
+            time_out: timeOut.trim(),
+            notes: notes.trim(),
+            imageUrls: [] as string[],
+            sale_items: saleItems.filter(i => i.description.trim() !== "" && i.unit_price !== ""),
+            inventory_usage: inventoryUsage.filter(u => u.item_id && u.quantity > 0)
+        }
+
+        const queueOffline = () => {
+            enqueueSubmission("/api/staff/reports", payload)
+            setQueued(listQueuedSubmissions())
+            setUploading(false)
+            const photoNote = files.length > 0
+                ? " Receipt photos were NOT queued — add them after reconnecting."
+                : ""
+            toast.success("Offline: report queued and will send automatically when you reconnect.")
+            setError(`You are offline. This report is queued on this device and will send automatically when connection returns.${photoNote}`)
+        }
+
+        if (!navigator.onLine) {
+            queueOffline()
+            return
+        }
+
         try {
             // 1. Upload all images sequentially or in parallel
-            const publicUrls = await Promise.all(files.map(uploadFileToS3))
+            payload.imageUrls = await Promise.all(files.map(uploadFileToS3))
 
             // 2. Submit the report payload
-            const payload = {
-                cash_amount: Number(cash),
-                card_amount: Number(card),
-                expenses_amount: Number(expenses),
-                payouts_amount: Number(payouts),
-                report_date: reportDate,
-                time_in: timeIn.trim(),
-                time_out: timeOut.trim(),
-                notes: notes.trim(),
-                imageUrls: publicUrls,
-                sale_items: saleItems.filter(i => i.description.trim() !== "" && i.unit_price !== ""),
-                inventory_usage: inventoryUsage.filter(u => u.item_id && u.quantity > 0)
-            }
-
             const res = await fetch("/api/staff/reports", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -149,14 +201,22 @@ export default function SubmitReportPage() {
                 router.push(`/staff/report/${reportData.id}`)
                 router.refresh()
             } else {
-                const data = await res.json()
+                const data = await res.json().catch(() => ({}))
                 const errorMessage = data.error || "Failed to submit report. Please try again."
                 toast.error(errorMessage)
                 setError(errorMessage)
-                setUploading(false) // Ensure uploading state is reset on failure
+                setUploading(false)
             }
 
         } catch (err: any) {
+            // Network failure mid-submit: queue instead of losing the entry.
+            // (If the server actually saved it, the retry is rejected as a
+            // duplicate and shown as failed for manual discard — no dupes.)
+            if (!navigator.onLine || err instanceof TypeError) {
+                payload.imageUrls = []
+                queueOffline()
+                return
+            }
             console.error(err)
             setError(err.message || "An unexpected error occurred.")
             setUploading(false)
@@ -175,12 +235,46 @@ export default function SubmitReportPage() {
 
             {error && <div className="bg-red-100 text-red-700 p-4 rounded mb-6">{error}</div>}
 
+            {!isOnline && (
+                <div className="bg-amber-100 text-amber-900 p-4 rounded mb-6 font-medium" role="status">
+                    You are offline. Submitting will queue the report on this device and send it automatically when you reconnect.
+                </div>
+            )}
+            {queued.length > 0 && (
+                <div className="bg-amber-50 border border-amber-200 p-4 rounded mb-6" role="status">
+                    <p className="font-semibold text-amber-900">
+                        {queued.filter(q => q.status === 'pending').length} report(s) queued to send
+                        {queued.some(q => q.status === 'failed') && `, ${queued.filter(q => q.status === 'failed').length} failed`}
+                    </p>
+                    <ul className="mt-2 space-y-2 text-sm text-amber-900">
+                        {queued.map(q => (
+                            <li key={q.id} className="flex flex-wrap items-center gap-2">
+                                <span>
+                                    {String(q.payload.report_date || '')} — {q.status}
+                                    {q.lastError ? `: ${q.lastError}` : ''}
+                                </span>
+                                {q.status === 'failed' && (
+                                    <button type="button" className="underline font-medium min-h-[44px] px-2"
+                                        onClick={() => { retryQueuedSubmission(q.id); flushOfflineQueue().then(() => setQueued(listQueuedSubmissions())) }}>
+                                        Retry
+                                    </button>
+                                )}
+                                <button type="button" className="underline font-medium min-h-[44px] px-2"
+                                    onClick={() => { removeQueuedSubmission(q.id); setQueued(listQueuedSubmissions()) }}>
+                                    Discard
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+
             <form onSubmit={handleSubmit} className="space-y-6">
                 <div>
                     <label className="block text-sm font-medium text-gray-700">Cash Amount ($)</label>
                     <input
-                        type="number" step="0.01" min="0" required
-                        className="mt-1 block w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
+                        type="number" inputMode="decimal" step="0.01" min="0" required
+                        className="mt-1 block w-full px-4 py-3 min-h-[52px] bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
                         value={cash}
                         onChange={e => setCash(e.target.value === "" ? "" : Number(e.target.value))}
                     />
@@ -189,8 +283,8 @@ export default function SubmitReportPage() {
                 <div>
                     <label className="block text-sm font-medium text-gray-700">Card Amount ($)</label>
                     <input
-                        type="number" step="0.01" min="0" required
-                        className="mt-1 block w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
+                        type="number" inputMode="decimal" step="0.01" min="0" required
+                        className="mt-1 block w-full px-4 py-3 min-h-[52px] bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
                         value={card}
                         onChange={e => setCard(e.target.value === "" ? "" : Number(e.target.value))}
                     />
@@ -200,8 +294,8 @@ export default function SubmitReportPage() {
                     <div>
                         <label className="block text-sm font-medium text-gray-700">Expenses Amount ($)</label>
                         <input
-                            type="number" step="0.01" min="0"
-                            className="mt-1 block w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
+                            type="number" inputMode="decimal" step="0.01" min="0"
+                            className="mt-1 block w-full px-4 py-3 min-h-[52px] bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
                             value={expenses}
                             onChange={e => setExpenses(e.target.value === "" ? "" : Number(e.target.value))}
                         />
@@ -209,18 +303,24 @@ export default function SubmitReportPage() {
                     <div>
                         <label className="block text-sm font-medium text-gray-700">Payouts Amount ($)</label>
                         <input
-                            type="number" step="0.01" min="0"
-                            className="mt-1 block w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
+                            type="number" inputMode="decimal" step="0.01" min="0"
+                            className="mt-1 block w-full px-4 py-3 min-h-[52px] bg-gray-50 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg"
                             value={payouts}
                             onChange={e => setPayouts(e.target.value === "" ? "" : Number(e.target.value))}
                         />
                     </div>
                 </div>
 
+                <PaymentMethodsFields value={payments} onChange={setPayments} netCash={netCash} />
+
                 <div className="bg-blue-50 p-4 rounded-lg border border-blue-100 space-y-2">
                     <div className="flex justify-between items-center text-sm font-semibold text-gray-700">
                         <span>Net Cash (Cash - Exp - Payouts)</span>
                         <span>{formatMoney(netCash)}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-sm font-semibold text-gray-700">
+                        <span>Gross Revenue (Cash + Card + Digital)</span>
+                        <span>{formatMoney(gross)}</span>
                     </div>
                     <div className="flex justify-between items-center text-xl font-bold">
                         <span className="text-blue-900">Total Deposit</span>
@@ -349,13 +449,15 @@ export default function SubmitReportPage() {
                     ></textarea>
                 </div>
 
-                <button
-                    type="submit"
-                    disabled={uploading}
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg shadow-md transition disabled:opacity-50"
-                >
-                    {uploading ? "Uploading & Submitting..." : "Submit Report"}
-                </button>
+                <div className="sticky bottom-0 -mx-6 sm:-mx-8 px-6 sm:px-8 py-3 bg-white/95 backdrop-blur border-t border-gray-200">
+                    <button
+                        type="submit"
+                        disabled={uploading}
+                        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-4 min-h-[56px] text-lg rounded-lg shadow-md transition disabled:opacity-50"
+                    >
+                        {uploading ? "Uploading & Submitting..." : isOnline ? "Submit Report" : "Queue Report (Offline)"}
+                    </button>
+                </div>
             </form>
         </div>
     )

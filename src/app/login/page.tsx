@@ -148,6 +148,11 @@ const LoginPage = () => {
                         </button>
                     </form>
                 )}
+                <p className="text-center text-xs text-gray-400 mt-6">
+                    <Link href="/privacy" className="hover:underline">Privacy</Link>{" · "}
+                    <Link href="/terms" className="hover:underline">Terms</Link>{" · "}
+                    <Link href="/dpa" className="hover:underline">DPA</Link>
+                </p>
             </div>
         </div>
     )

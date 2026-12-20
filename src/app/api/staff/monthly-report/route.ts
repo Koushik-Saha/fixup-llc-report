@@ -3,6 +3,8 @@ import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getStaffPermissions } from '@/lib/permissions'
+import { fromCents } from '@/lib/money'
+import { grossRevenueCents, digitalPaymentsCents } from '@/lib/metrics'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
@@ -10,7 +12,7 @@ import timezone from 'dayjs/plugin/timezone'
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = 'America/Los_Angeles'
+import { storeTimezone } from '@/lib/time'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,6 +39,7 @@ export async function GET(req: Request) {
     const startDateParam = searchParams.get('startDate')
     const endDateParam = searchParams.get('endDate')
 
+    const TIMEZONE = storeTimezone(store)
     const nowTz = dayjs().tz(TIMEZONE)
     const SYSTEM_EPOCH = dayjs.tz('2026-03-01T00:00:00', TIMEZONE)
 
@@ -64,6 +67,7 @@ export async function GET(req: Request) {
             data: [],
             summary: { totalCash: 0, totalCard: 0, totalAmount: 0, totalExpenses: 0, submittedCount: 0, missingCount: 0 },
             storeName: store.name,
+            timezone: TIMEZONE,
             month: nowTz.format('MMMM YYYY')
         })
     }
@@ -82,7 +86,9 @@ export async function GET(req: Request) {
                 id: true,
                 report_date: true,
                 cash_amount: true,
-                card_amount: true,
+                card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true,
+                refunds: true, tax_collected: true, tips: true,
+                cash_float: true, cash_denominations: true,
                 total_amount: true,
                 expenses_amount: true,
                 payouts_amount: true,
@@ -126,6 +132,7 @@ export async function GET(req: Request) {
 
     let totalCash = 0
     let totalCard = 0
+    let totalDigital = 0
     let totalAmount = 0
     let totalExpenses = 0
     let submittedCount = 0
@@ -135,12 +142,13 @@ export async function GET(req: Request) {
         const adminExp = adminExpMap.get(dateStr) || 0
         if (reportMap.has(dateStr)) {
             const r = reportMap.get(dateStr)
-            const grossRev = Number(r.cash_amount || 0) + Number(r.card_amount || 0)
+            const grossRev = fromCents(grossRevenueCents(r)) // cash+card+digital
             const staffExp = Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0)
             const netCash = Number(r.cash_amount || 0) - staffExp - adminExp
             
             totalCash += Number(r.cash_amount || 0)
             totalCard += Number(r.card_amount || 0)
+            totalDigital += fromCents(digitalPaymentsCents(r))
             totalAmount += grossRev
             totalExpenses += (staffExp + adminExp)
             submittedCount++
@@ -170,9 +178,10 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
         data: finalData,
-        summary: { totalCash, totalCard, totalAmount, totalExpenses, submittedCount, missingCount },
+        summary: { totalCash, totalCard, totalDigital, totalAmount, totalExpenses, submittedCount, missingCount },
         expensesList: adminExpenses,
         storeName: store.name,
+        timezone: TIMEZONE,
         month: nowTz.format('MMMM YYYY')
     })
 }

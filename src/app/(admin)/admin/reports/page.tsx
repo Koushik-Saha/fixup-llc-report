@@ -9,11 +9,13 @@ import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
 import { formatMoney } from "@/lib/money"
+import { grossRevenue } from "@/lib/metrics"
+import { DEFAULT_TIMEZONE } from "@/lib/time"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = "America/Los_Angeles"
+const TIMEZONE = DEFAULT_TIMEZONE // company default from lib/time; per-store tz applies server-side / via API payloads
 
 function parseHours(timeStr: string | null | undefined): number | null {
     if (!timeStr) return null;
@@ -187,14 +189,35 @@ function AdminReportsContent() {
         if (selectedReports.length === 0) return
         setVerifying(true)
         try {
-            const res = await fetch('/api/admin/reports/bulk-verify', {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ reportIds: selectedReports })
-            })
-            const data = await res.json()
-            if (!res.ok) throw new Error(data.error || 'Failed to bulk verify')
-            toast.success(`Successfully verified ${data.count} report${data.count === 1 ? '' : 's'}!`)
+            const doVerify = async (extra: Record<string, unknown> = {}) => {
+                const res = await fetch('/api/admin/reports/bulk-verify', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reportIds: selectedReports, ...extra })
+                })
+                const data = await res.json().catch(() => ({}))
+                if (!res.ok) throw new Error(data.error || 'Failed to bulk verify')
+                return data
+            }
+            let data = await doVerify()
+            let total = data.count || 0
+            // Period-locked reports are skipped, never silently verified:
+            // offer an explicit Admin override with a reason.
+            if (data.skippedLockedCount > 0) {
+                const proceed = confirm(
+                    `${data.skippedLockedCount} selected report(s) are period-locked (before the current month) and were NOT verified. ` +
+                    `Verify them anyway? (Admin only, reason required and logged.)`)
+                if (proceed) {
+                    const reason = prompt('Reason for verifying period-locked reports:')?.trim()
+                    if (reason) {
+                        data = await doVerify({ confirm_period_locked: true, override_reason: reason })
+                        total += data.count || 0
+                    } else {
+                        toast.error('Override cancelled: a reason is required.')
+                    }
+                }
+            }
+            toast.success(`Successfully verified ${total} report${total === 1 ? '' : 's'}!`)
             setSelectedReports([])
             fetchReports()
         } catch (err: any) {
@@ -207,8 +230,19 @@ function AdminReportsContent() {
     const handleDelete = async (id: string) => {
         if (!confirm('Are you sure you want to delete this report? This action will be logged and the date will be marked as Missing.')) return
         try {
-            const res = await fetch(`/api/admin/reports/${id}`, { method: 'DELETE' })
-            const data = await res.json()
+            let res = await fetch(`/api/admin/reports/${id}`, { method: 'DELETE' })
+            let data = await res.json().catch(() => ({}))
+            // Verified / period-locked reports require a reason (logged).
+            if (!res.ok && data.code === 'DELETE_REASON_REQUIRED') {
+                const reason = prompt(`${data.error} Enter the reason for deleting:`)?.trim()
+                if (!reason) { toast.error('Delete cancelled: a reason is required.'); return }
+                res = await fetch(`/api/admin/reports/${id}`, {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ delete_reason: reason })
+                })
+                data = await res.json().catch(() => ({}))
+            }
             if (!res.ok) throw new Error(data.error || 'Failed to delete report')
             toast.success('Report deleted successfully')
             fetchReports()
@@ -471,7 +505,7 @@ function AdminReportsContent() {
                                         {report.status !== 'Missing' ? `${calculateDuration(report.time_in, report.time_out).toFixed(2)}h` : '-'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-right font-black text-indigo-700">
-                                        {report.status !== 'Missing' ? `${formatMoney((Number(report.cash_amount || 0) + Number(report.card_amount || 0)))}` : '-'}
+                                        {report.status !== 'Missing' ? `${formatMoney(grossRevenue(report))}` : '-'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-right text-slate-600">
                                         {report.status !== 'Missing' ? `${formatMoney(Number(report.cash_amount))}` : '-'}
@@ -483,7 +517,7 @@ function AdminReportsContent() {
                                         {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? formatMoney((report.status !== 'Missing' ? Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) : 0) + Number(report.admin_expenses_amount || 0)) : '-'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-right font-black text-emerald-700 underline decoration-emerald-200">
-                                        {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? formatMoney((report.status !== 'Missing' ? Number(report.cash_amount || 0) + Number(report.card_amount || 0) : 0) - ((report.status !== 'Missing' ? Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) : 0) + Number(report.admin_expenses_amount || 0))) : '-'}
+                                        {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? formatMoney((report.status !== 'Missing' ? grossRevenue(report) : 0) - ((report.status !== 'Missing' ? Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) : 0) + Number(report.admin_expenses_amount || 0))) : '-'}
                                     </td>
                                     <td className="px-6 py-4 text-sm text-gray-600 max-w-[160px]">
                                         {report.notes ? (
@@ -523,7 +557,7 @@ function AdminReportsContent() {
                         </tbody>
                         {reports.length > 0 && (() => {
                             const totalHours = reports.reduce((s, r) => s + (r.status !== 'Missing' ? calculateDuration(r.time_in, r.time_out) : 0), 0)
-                            const tRevenue = reports.reduce((s, r) => s + (r.status !== 'Missing' ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)) : 0), 0)
+                            const tRevenue = reports.reduce((s, r) => s + (r.status !== 'Missing' ? grossRevenue(r) : 0), 0)
                             const tCash = reports.reduce((s, r) => s + (r.status !== 'Missing' ? Number(r.cash_amount || 0) : 0), 0)
                             const tCard = reports.reduce((s, r) => s + (r.status !== 'Missing' ? Number(r.card_amount || 0) : 0), 0)
                             const totalExp = reports.reduce((s, r) => s + (r.status !== 'Missing' ? (Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0)) : 0) + Number(r.admin_expenses_amount || 0), 0)

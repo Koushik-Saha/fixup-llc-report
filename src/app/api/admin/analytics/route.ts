@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import { toCents, fromCents, type MoneyInput } from '@/lib/money'
-import { activeStoreRelationWhere, grossRevenueCents, reportOutflowsCents, METRIC_DEFINITIONS } from '@/lib/metrics'
+import { activeStoreRelationWhere, grossRevenueCents, digitalPaymentsCents, reportOutflowsCents, METRIC_DEFINITIONS } from '@/lib/metrics'
 import { DEFAULT_TIMEZONE, dateOnlyUtc, parseDateStr, todayStr } from '@/lib/time'
 
 dayjs.extend(utc)
@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic'
 
 // Definitions (lib/metrics): active stores only (status Active + company) —
 // inactive stores previously leaked into Analytics and inflated revenue vs
-// the Dashboard. Gross revenue = cash + card. Date boundaries are date-only
+// the Dashboard. Gross revenue = cash + card + digital payments. Date boundaries are date-only
 // UTC calendar dates (like the Dashboard): report_date is a @db.Date, so
 // comparing it to local timestamps dropped the first day of the window —
 // the other half of the Dashboard-vs-Analytics revenue difference.
@@ -74,7 +74,8 @@ export async function GET(req: Request) {
             select: {
                 report_date: true,
                 cash_amount: true,
-                card_amount: true,
+                card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true,
+                refunds: true, tax_collected: true, tips: true,
                 expenses_amount: true,
                 payouts_amount: true,
                 store: { select: { name: true } }
@@ -98,18 +99,24 @@ export async function GET(req: Request) {
     ])
 
     // All aggregation in integer cents.
-    const groupedCents: Record<string, { date: string; cash: number; card: number; total: number; pettyCash: number }> = {}
+    const groupedCents: Record<string, { date: string; cash: number; card: number; digital: number; total: number; pettyCash: number }> = {}
     const storeCents: Record<string, number> = {}
     let totalSalesCents = 0 // gross revenue
+    let totalDigitalCents = 0, totalRefundsCents = 0, totalTaxCents = 0, totalTipsCents = 0
     let totalPettyCashCents = 0 // report expenses + payouts
 
     for (const r of reports) {
         const dateStr = r.report_date.toISOString().slice(0, 10)
         const grossCents = grossRevenueCents(r)
         const pettyCents = reportOutflowsCents(r)
-        if (!groupedCents[dateStr]) groupedCents[dateStr] = { date: dateStr, cash: 0, card: 0, total: 0, pettyCash: 0 }
+        if (!groupedCents[dateStr]) groupedCents[dateStr] = { date: dateStr, cash: 0, card: 0, digital: 0, total: 0, pettyCash: 0 }
         groupedCents[dateStr].cash += toCents(r.cash_amount)
         groupedCents[dateStr].card += toCents(r.card_amount)
+        groupedCents[dateStr].digital += digitalPaymentsCents(r)
+        totalDigitalCents += digitalPaymentsCents(r)
+        totalRefundsCents += toCents(r.refunds)
+        totalTaxCents += toCents(r.tax_collected)
+        totalTipsCents += toCents(r.tips)
         groupedCents[dateStr].total += grossCents
         groupedCents[dateStr].pettyCash += pettyCents
         if (r.store?.name) storeCents[r.store.name] = (storeCents[r.store.name] || 0) + grossCents
@@ -138,6 +145,7 @@ export async function GET(req: Request) {
             date: d.date,
             cash: fromCents(d.cash),
             card: fromCents(d.card),
+            digital: fromCents(d.digital),
             total: fromCents(d.total), // gross revenue that day
             grossRevenue: fromCents(d.total),
             pettyCash: fromCents(d.pettyCash)
@@ -161,6 +169,10 @@ export async function GET(req: Request) {
         summary: {
             totalSales, // = grossRevenue
             grossRevenue: totalSales,
+            totalDigital: fromCents(totalDigitalCents), // part of gross
+            totalRefunds: fromCents(totalRefundsCents), // separate, not in gross
+            totalTaxCollected: fromCents(totalTaxCents),
+            totalTips: fromCents(totalTipsCents),
             totalPettyCashExpenses,
             totalStoreExpenses,
             totalPayroll,

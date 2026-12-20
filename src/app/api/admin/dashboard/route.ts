@@ -16,7 +16,7 @@ dayjs.extend(utc)
 dayjs.extend(timezone)
 
 // Metric definitions (lib/metrics): active store = status Active + company;
-// gross revenue = cash + card; net cash = gross cash − report expenses −
+// gross revenue = cash + card + digital payments; net cash = gross cash − report expenses −
 // payouts − approved cash admin expenses. All sums in integer cents.
 // Company-level windows (week/month/trend) use DEFAULT_TIMEZONE calendar
 // dates; each store's "today"/Missing status uses the store's own timezone
@@ -93,7 +93,8 @@ export async function GET() {
         },
         select: {
             id: true, store_id: true, report_date: true,
-            cash_amount: true, card_amount: true,
+            cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true,
+            refunds: true, tax_collected: true, tips: true,
             expenses_amount: true, payouts_amount: true,
             total_amount: true, status: true,
             submitted_by: { select: { name: true } }
@@ -128,7 +129,7 @@ export async function GET() {
                 submitted: true,
                 report_id: report.id,
                 submitted_by: report.submitted_by?.name || 'Unknown',
-                // Gross revenue (cash+card), not the stored total_amount.
+                // Gross revenue (cash+card+digital), not the stored total_amount.
                 total_amount: fromCents(grossRevenueCents(report)),
                 gross_revenue: fromCents(grossRevenueCents(report)),
                 status: report.status
@@ -156,11 +157,11 @@ export async function GET() {
     const [weekReports, monthReportsData] = await Promise.all([
         prisma.dailyReport.findMany({
             where: { report_date: { gte: weekStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
-            select: { cash_amount: true, card_amount: true, expenses_amount: true, payouts_amount: true }
+            select: { cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true, refunds: true, tax_collected: true, tips: true, expenses_amount: true, payouts_amount: true }
         }),
         prisma.dailyReport.findMany({
             where: { report_date: { gte: monthStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
-            select: { cash_amount: true, card_amount: true, expenses_amount: true, payouts_amount: true }
+            select: { cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true, refunds: true, tax_collected: true, tips: true, expenses_amount: true, payouts_amount: true }
         }),
     ])
     const weekRevenue = summarizeReports(weekReports).grossRevenue
@@ -182,7 +183,7 @@ export async function GET() {
             store_id: { in: allStoreIds },
             deleted_at: null
         },
-        select: { report_date: true, cash_amount: true, card_amount: true }
+        select: { report_date: true, cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true, }
     })
     const dailyCents: Record<string, number> = {}
     for (let i = 0; i <= 29; i++) dailyCents[last30Start.add(i, 'day').format('YYYY-MM-DD')] = 0
@@ -200,7 +201,7 @@ export async function GET() {
     const storeMonthReports = await prisma.dailyReport.groupBy({
         by: ['store_id'],
         where: { report_date: { gte: monthStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
-        _sum: { cash_amount: true, card_amount: true },
+        _sum: { cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true },
         _count: { id: true }
     })
     const storeMap = new Map(activeStores.map(s => [s.id, s]))
@@ -208,14 +209,17 @@ export async function GET() {
         .map(r => {
             const cashCents = toCents(r._sum.cash_amount)
             const cardCents = toCents(r._sum.card_amount)
+            const digitalCents = toCents(r._sum.zelle_amount) + toCents(r._sum.venmo_amount)
+                + toCents(r._sum.cashapp_amount) + toCents(r._sum.apple_pay_amount)
             return {
                 store_id: r.store_id,
                 name: storeMap.get(r.store_id)?.name || 'Unknown',
                 city: storeMap.get(r.store_id)?.city || '',
-                revenue: fromCents(cashCents + cardCents), // gross revenue
-                grossRevenue: fromCents(cashCents + cardCents),
+                revenue: fromCents(cashCents + cardCents + digitalCents), // gross revenue
+                grossRevenue: fromCents(cashCents + cardCents + digitalCents),
                 cash: fromCents(cashCents),
                 card: fromCents(cardCents),
+                digital: fromCents(digitalCents),
                 reports: r._count.id
             }
         })
@@ -258,7 +262,7 @@ export async function GET() {
         by: ['submitted_by_user_id'],
         where: { report_date: { gte: monthStartObj, lte: todayObj }, store_id: { in: allStoreIds }, deleted_at: null },
         _count: { id: true },
-        _sum: { cash_amount: true, card_amount: true },
+        _sum: { cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true },
         orderBy: { _count: { id: 'desc' } },
         take: 5
     })
@@ -272,7 +276,9 @@ export async function GET() {
         name: submitterMap.get(s.submitted_by_user_id)?.name || 'Unknown',
         role: submitterMap.get(s.submitted_by_user_id)?.role || '',
         reports: s._count.id,
-        revenue: fromCents(toCents(s._sum.cash_amount) + toCents(s._sum.card_amount)) // gross
+        revenue: fromCents(toCents(s._sum.cash_amount) + toCents(s._sum.card_amount)
+            + toCents(s._sum.zelle_amount) + toCents(s._sum.venmo_amount)
+            + toCents(s._sum.cashapp_amount) + toCents(s._sum.apple_pay_amount)) // gross
     }))
 
     // ── Low stock inventory (active stores only) ─────────────────────────────
@@ -293,6 +299,10 @@ export async function GET() {
             todayTotal, // = todayNetTotal
             todayNetTotal: todayTotal,
             todayGrossRevenue: todaySummary.grossRevenue,
+            todayDigital: todaySummary.grossDigital,
+            todayRefunds: todaySummary.refunds,
+            todayTaxCollected: todaySummary.taxCollected,
+            todayTips: todaySummary.tips,
             todayExpenses: fromCents(
                 toCents(todaySummary.staffExpenses) + toCents(todaySummary.payouts) + todayAdminCashExpCents),
             weekRevenue, // gross
@@ -303,6 +313,10 @@ export async function GET() {
             monthNetCash: monthCash,
             monthGrossCash: monthSummary.grossCash,
             monthCard,
+            monthDigital: monthSummary.grossDigital,
+            monthRefunds: monthSummary.refunds,
+            monthTaxCollected: monthSummary.taxCollected,
+            monthTips: monthSummary.tips,
             monthExpenses,
             totalStores, // active stores in company
             totalUsers,

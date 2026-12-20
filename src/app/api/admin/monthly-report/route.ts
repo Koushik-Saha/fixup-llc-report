@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import { toCents, fromCents, roundCents } from '@/lib/money'
-import { grossRevenueCents, netCashCents, METRIC_DEFINITIONS } from '@/lib/metrics'
+import { grossRevenueCents, digitalPaymentsCents, netCashCents, METRIC_DEFINITIONS } from '@/lib/metrics'
 import {
     storeTimezone, todayStr, dateOnlyUtc, addDaysStr, parseDateStr, parseMonth,
     isStoreOpenOn, isReportDue,
@@ -17,7 +17,7 @@ dayjs.extend(timezone)
 
 const SYSTEM_EPOCH = '2026-03-01'
 
-// Definitions (lib/metrics): active stores only; gross revenue = cash + card
+// Definitions (lib/metrics): active stores only; gross = cash + card + digital
 // (summary.totalAmount, recomputed — stored total_amount mixes gross/net);
 // summary.totalCash is NET cash; totalExpenses = report expenses + payouts +
 // approved admin expenses. Month boundaries/"today" use the store's own
@@ -71,7 +71,8 @@ export async function GET(req: Request) {
     if (effectiveEnd > today) effectiveEnd = today // never future days
 
     const emptySummary = {
-        totalCash: 0, netCash: 0, grossCash: 0, totalCard: 0, totalAmount: 0, grossRevenue: 0,
+        totalCash: 0, netCash: 0, grossCash: 0, totalCard: 0, totalDigital: 0,
+        totalRefunds: 0, totalTaxCollected: 0, totalTips: 0, totalAmount: 0, grossRevenue: 0,
         totalExpenses: 0, staffExpenses: 0, payouts: 0, adminExpenses: 0,
         submittedCount: 0, missingCount: 0, pendingCount: 0, verifiedCount: 0, unverifiedCount: 0
     }
@@ -95,7 +96,10 @@ export async function GET(req: Request) {
             where: { store_id: storeId, report_date: range, deleted_at: null },
             select: {
                 id: true, report_date: true,
-                cash_amount: true, card_amount: true, total_amount: true,
+                cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true,
+                refunds: true, tax_collected: true, tips: true,
+                cash_float: true, cash_denominations: true,
+                total_amount: true,
                 expenses_amount: true, payouts_amount: true,
                 status: true, notes: true,
                 submitted_by: { select: { name: true } }
@@ -122,7 +126,8 @@ export async function GET(req: Request) {
     })
 
     // Integer-cents accumulators.
-    let grossCashCents = 0, cardCents = 0, netCashTotalCents = 0
+    let grossCashCents = 0, cardCents = 0, digitalCents = 0, netCashTotalCents = 0
+    let refundsCents = 0, taxCents = 0, tipsCents = 0
     let staffExpCents = 0, payoutCents = 0, adminExpTotalCents = 0
     let submittedCount = 0, missingCount = 0, pendingCount = 0, verifiedCount = 0, unverifiedCount = 0
 
@@ -140,6 +145,10 @@ export async function GET(req: Request) {
             const dayGrossCents = grossRevenueCents(r)
             grossCashCents += toCents(r.cash_amount)
             cardCents += toCents(r.card_amount)
+            digitalCents += digitalPaymentsCents(r)
+            refundsCents += toCents(r.refunds)
+            taxCents += toCents(r.tax_collected)
+            tipsCents += toCents(r.tips)
             netCashTotalCents += dayNetCashCents
             staffExpCents += toCents(r.expenses_amount)
             payoutCents += toCents(r.payouts_amount)
@@ -153,6 +162,15 @@ export async function GET(req: Request) {
                 // Cent-rounded numbers (no float artifacts, no Decimal strings).
                 cash_amount: roundCents(r.cash_amount),
                 card_amount: roundCents(r.card_amount),
+                zelle_amount: roundCents(r.zelle_amount),
+                venmo_amount: roundCents(r.venmo_amount),
+                cashapp_amount: roundCents(r.cashapp_amount),
+                apple_pay_amount: roundCents(r.apple_pay_amount),
+                digital_amount: fromCents(digitalPaymentsCents(r)),
+                refunds: roundCents(r.refunds),
+                tax_collected: roundCents(r.tax_collected),
+                tips: roundCents(r.tips),
+                cash_float: roundCents(r.cash_float),
                 expenses_amount: roundCents(r.expenses_amount),
                 payouts_amount: roundCents(r.payouts_amount),
                 // Gross revenue, recomputed; stored total_amount is not trusted.
@@ -187,7 +205,7 @@ export async function GET(req: Request) {
         }
     })
 
-    const grossRevenue = fromCents(grossCashCents + cardCents)
+    const grossRevenue = fromCents(grossCashCents + cardCents + digitalCents)
     const netCash = fromCents(netCashTotalCents)
 
     return NextResponse.json({
@@ -198,6 +216,10 @@ export async function GET(req: Request) {
             netCash,
             grossCash: fromCents(grossCashCents),
             totalCard: fromCents(cardCents),
+            totalDigital: fromCents(digitalCents),
+            totalRefunds: fromCents(refundsCents),
+            totalTaxCollected: fromCents(taxCents),
+            totalTips: fromCents(tipsCents),
             totalAmount: grossRevenue, // legacy name; this is GROSS revenue
             grossRevenue,
             totalExpenses: fromCents(staffExpCents + payoutCents + adminExpTotalCents),

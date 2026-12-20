@@ -31,7 +31,7 @@ assert.equal(formatMoney(57.869998931884766), '$57.87')
 assert.equal(formatMoney(1234.5), '$1,234.50')
 assert.equal(formatCents(-500), '-$5.00')
 
-// ── revenue definitions: gross = cash+card, net cash labelled ───────────────
+// ── revenue definitions: gross = cash+card+digital, net cash labelled ──────
 const report = { cash_amount: '100.10', card_amount: '50.20', expenses_amount: '10.00', payouts_amount: '5.05' }
 assert.equal(grossRevenueCents(report), 15030)
 assert.equal(grossRevenue(report), 150.3)
@@ -39,7 +39,8 @@ assert.equal(netCashCents(report), 8505) // 100.10 - 10 - 5.05
 assert.equal(netCashCents(report, 500), 8005) // minus $5 admin cash expense
 const summary = summarizeReports([report, report], 1000)
 assert.deepEqual(summary, {
-    reportCount: 2, grossCash: 200.2, grossCard: 100.4, grossRevenue: 300.6,
+    reportCount: 2, grossCash: 200.2, grossCard: 100.4, grossDigital: 0, grossRevenue: 300.6,
+    refunds: 0, taxCollected: 0, tips: 0,
     staffExpenses: 20, payouts: 10.1, netCash: 160.1, netTotal: 260.5,
 })
 // Stored total_amount must not influence gross revenue.
