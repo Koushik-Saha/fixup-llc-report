@@ -24,12 +24,13 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || FROM_EMAIL
 
 // Resend's SDK returns { error } instead of throwing, so an invalid/revoked
 // API key used to fail silently. Surface it as a clear log line.
-function logResendResult(context: string, result: { error?: { message?: string; statusCode?: number } | null }) {
-    if (result?.error) {
+function logResendResult(context: string, result: { error?: unknown }) {
+    const err = result?.error as { message?: string; statusCode?: number } | null | undefined
+    if (err) {
         console.error(
             `[email] ${context} failed: Resend error` +
-            `${result.error.statusCode ? ` ${result.error.statusCode}` : ''}: ` +
-            `${result.error.message || 'unknown error'}. ` +
+            `${err.statusCode ? ` ${err.statusCode}` : ''}: ` +
+            `${err.message || 'unknown error'}. ` +
             'Check RESEND_API_KEY is valid and the from-domain is verified in Resend.'
         )
     }
@@ -131,7 +132,7 @@ export async function sendPasswordResetToken(email: string, token: string) {
         logResendResult('send', await resend.emails.send({
             from: FROM_EMAIL,
             to: email,
-            subject: '🔐 Password Reset Request – FixItUp',
+            subject: '🔐 Password Reset Request – FixUp',
             html: `
 <!DOCTYPE html>
 <html lang="en">
@@ -145,7 +146,7 @@ export async function sendPasswordResetToken(email: string, token: string) {
         <tr>
           <td align="center" style="padding-bottom:24px;">
             <div style="display:inline-block;background:#1e293b;border-radius:12px;padding:12px 24px;">
-              <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:0.5px;">⚡ FixItUp</span>
+              <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:0.5px;">⚡ FixUp</span>
             </div>
           </td>
         </tr>
@@ -231,7 +232,7 @@ export async function sendPasswordResetToken(email: string, token: string) {
         <tr>
           <td align="center" style="padding-top:24px;">
             <p style="margin:0;font-size:12px;color:#94a3b8;">
-              © ${new Date().getFullYear()} FixItUp · This is an automated message, please do not reply.
+              © ${new Date().getFullYear()} FixUp · This is an automated message, please do not reply.
             </p>
           </td>
         </tr>
@@ -278,5 +279,125 @@ export async function sendMissingReportReminder(email: string, name: string, sto
         }))
     } catch (error) {
         console.error('Failed to send missing report reminder:', error)
+    }
+}
+
+export function escapeHtml(s: string): string {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
+/** Invite email. Returns true only if Resend accepted it. Never logs the token. */
+export async function sendInviteEmail({ email, name, companyName, role, token, expiresAt }: {
+    email: string
+    name?: string | null
+    companyName: string
+    role: string
+    token: string
+    expiresAt: Date
+}): Promise<boolean> {
+    if (!resend) {
+        console.warn('[email] No RESEND_API_KEY; invite email not sent.')
+        return false
+    }
+    const acceptUrl = `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/invite/accept?token=${encodeURIComponent(token)}`
+    try {
+        const result = await resend.emails.send({
+            from: FROM_EMAIL,
+            to: email,
+            subject: `You're invited to ${companyName} on FixUp`,
+            html: `
+                <div style="font-family: sans-serif; color: #333;">
+                    <h2>Join ${escapeHtml(companyName)} on FixUp</h2>
+                    <p>Hi ${escapeHtml(name || 'there')},</p>
+                    <p>You've been invited as <strong>${escapeHtml(role)}</strong> for
+                    <strong>${escapeHtml(companyName)}</strong>'s daily store reports.
+                    Set your own password to activate your account:</p>
+                    <p><a href="${acceptUrl}" style="display:inline-block;padding:10px 20px;background-color:#2563eb;color:white;text-decoration:none;border-radius:5px;font-weight:bold;">Accept invite</a></p>
+                    <p style="font-size:12px;color:#666;">This link expires on ${expiresAt.toUTCString()} and can be used once.
+                    If you weren't expecting this invite, ignore this email.</p>
+                </div>`,
+        })
+        logResendResult('invite', result)
+        return !result.error
+    } catch (error) {
+        console.error('Failed to send invite email:', error)
+        return false
+    }
+}
+
+export type OwnerDigestStoreLine = {
+    storeName: string
+    date: string // store-local YYYY-MM-DD the line describes
+    status: 'Reported' | 'Missing' | 'Pending' | 'Closed'
+    grossToday: string // pre-formatted money, e.g. "$1,234.50" or "—"
+}
+
+/**
+ * Owner 9 PM digest to a company's admins (see /api/cron/owner-digest).
+ * Returns true only when Resend accepted the send, so the cron endpoint
+ * can dedupe on success and retry next hour on failure.
+ */
+export async function sendOwnerDigest({
+    to,
+    companyName,
+    digestDate,
+    stores,
+    anomalyCount,
+}: {
+    to: string[]
+    companyName: string
+    digestDate: string
+    stores: OwnerDigestStoreLine[]
+    anomalyCount: number
+}): Promise<boolean> {
+    if (!resend) {
+        console.warn('[email] No RESEND_API_KEY found. Skipping owner digest.')
+        return false
+    }
+    if (to.length === 0) return false
+
+    const base = (process.env.NEXTAUTH_URL || 'http://localhost:3000').replace(/\/$/, '')
+    const rows = stores.map(s => `
+        <tr>
+            <td style="padding:8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(s.storeName)}</td>
+            <td style="padding:8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(s.date)}</td>
+            <td style="padding:8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(s.status)}</td>
+            <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">${escapeHtml(s.grossToday)}</td>
+        </tr>`).join('')
+    const missing = stores.filter(s => s.status === 'Missing').length
+    const pending = stores.filter(s => s.status === 'Pending').length
+
+    try {
+        const result = await resend.emails.send({
+            from: FROM_EMAIL,
+            to,
+            subject: `🌙 Daily digest — ${companyName} (${digestDate})${missing ? `: ${missing} missing` : ''}`,
+            html: `
+                <div style="font-family: sans-serif; color: #111827;">
+                    <h2>Daily digest — ${escapeHtml(companyName)}</h2>
+                    <p>${escapeHtml(digestDate)} · ${missing} missing · ${pending} pending · ${anomalyCount} open anomal${anomalyCount === 1 ? 'y' : 'ies'} (not snoozed)</p>
+                    <table style="border-collapse:collapse;width:100%;">
+                        <thead><tr>
+                            <th style="text-align:left;padding:8px;border-bottom:2px solid #e5e7eb;">Store</th>
+                            <th style="text-align:left;padding:8px;border-bottom:2px solid #e5e7eb;">Date (store-local)</th>
+                            <th style="text-align:left;padding:8px;border-bottom:2px solid #e5e7eb;">Report</th>
+                            <th style="text-align:right;padding:8px;border-bottom:2px solid #e5e7eb;">Gross today</th>
+                        </tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                    <p style="margin-top:16px;">
+                        <a href="${base}/admin/dashboard" style="display:inline-block;padding:10px 20px;background-color:#2563eb;color:white;text-decoration:none;border-radius:5px;font-weight:bold;">Open dashboard</a>
+                        <a href="${base}/admin/anomalies" style="margin-left:12px;">Review anomalies</a>
+                    </p>
+                    <p style="font-size:12px;color:#6b7280;">Gross = cash + card + digital payments (Zelle/Venmo/Cash App/Apple Pay) for the store-local date shown. Sent once per company per day after the store report cutoff + grace.</p>
+                </div>
+            `,
+        })
+        logResendResult('owner-digest', result)
+        return !result?.error
+    } catch (error) {
+        console.error('Failed to send owner digest:', error)
+        return false
     }
 }

@@ -6,7 +6,9 @@ import { sendIrregularEditAlert } from '@/lib/email'
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { evaluateReportForAnomalies } from '@/lib/anomaly-engine'
-import { parseMoney, roundCents, fromCents, toCents } from '@/lib/money'
+import { roundCents } from '@/lib/money'
+import { grossRevenue } from '@/lib/metrics'
+import { parseCoreAmounts, parseReportPayments, parseSaleItems, parseInventoryUsage, PAYMENT_FIELDS } from '@/lib/report-payments'
 import { storeTimezone, todayStr } from '@/lib/time'
 
 export const dynamic = 'force-dynamic'
@@ -82,7 +84,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const id = (await params).id
 
     const body = await req.json()
-    const { status, cash_amount, card_amount, expenses_amount, payouts_amount, time_in, time_out, notes, keptImageIds, newImageUrls, sale_items, inventory_usage, staff_ids } = body
+    const { status, cash_amount, card_amount, time_in, time_out, notes, keptImageIds, newImageUrls, sale_items, inventory_usage, staff_ids } = body
     const editReason = typeof (body.edit_reason ?? body.editReason ?? body.reason) === 'string'
         ? (body.edit_reason ?? body.editReason ?? body.reason).trim() : ''
 
@@ -109,7 +111,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         // verify/correction-request of an unverified old report stays open
         // so late verification and the staff correction flow are not broken
         // (staff themselves can only edit current-month reports).
-        const isAmountEdit = cash_amount !== undefined && card_amount !== undefined
+        // An edit touching any amount (incl. only payment-method fields)
+        // counts as an amount edit for the verified/period-lock guards.
+        const isAmountEdit = (cash_amount !== undefined && card_amount !== undefined)
+            || PAYMENT_FIELDS.some(f => body[f] !== undefined)
+            || body.cash_denominations !== undefined
+            || body.expenses_amount !== undefined || body.payouts_amount !== undefined
         const isVerified = existingReport.status === 'Verified'
         const reportMonth = existingReport.report_date.toISOString().slice(0, 7)
         const currentMonth = todayStr(existingReport.store).slice(0, 7)
@@ -142,16 +149,39 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         if (isAmountEdit) {
             // Admin is editing the actual amounts and images.
             // Cent-rounded via lib/money; total_amount = GROSS revenue
-            // (cash + card), the shared definition in lib/metrics.
-            const cash = parseMoney(cash_amount)
-            const card = parseMoney(card_amount)
-            const expenses = expenses_amount === undefined ? 0 : parseMoney(expenses_amount)
-            const payouts = payouts_amount === undefined ? 0 : parseMoney(payouts_amount)
-            if (cash === null || card === null || expenses === null || payouts === null
-                || cash < 0 || card < 0 || expenses < 0 || payouts < 0) {
-                return NextResponse.json({ error: 'Amounts must be valid non-negative numbers.' }, { status: 400 })
+            // (cash + card + digital), the shared definition in lib/metrics.
+            // Omitted fields keep existing values (old clients must not
+            // zero payment fields they don't know about).
+            const core = parseCoreAmounts(body, existingReport)
+            if (!core.ok) return NextResponse.json({ error: core.error }, { status: 400 })
+            const payments = parseReportPayments(body, existingReport)
+            if (!payments.ok) return NextResponse.json({ error: payments.error }, { status: 400 })
+            const saleItems = parseSaleItems(sale_items)
+            if (!saleItems.ok) return NextResponse.json({ error: saleItems.error }, { status: 400 })
+            const inventoryUsage = parseInventoryUsage(inventory_usage)
+            if (!inventoryUsage.ok) return NextResponse.json({ error: inventoryUsage.error }, { status: 400 })
+            if (inventoryUsage.usage && inventoryUsage.usage.length > 0) {
+                const items = await prisma.inventoryItem.findMany({
+                    where: { id: { in: inventoryUsage.usage.map(u => u.item_id) }, store_id: existingReport.store_id },
+                    select: { id: true }
+                })
+                if (items.length !== new Set(inventoryUsage.usage.map(u => u.item_id)).size) {
+                    return NextResponse.json({ error: 'Inventory item not found for this store' }, { status: 400 })
+                }
             }
-            const total = fromCents(toCents(cash) + toCents(card))
+            // Assigned staff must belong to this company (assignees.set with
+            // foreign ids would otherwise link another tenant's users).
+            if (staff_ids && Array.isArray(staff_ids) && staff_ids.length > 0) {
+                const users = await prisma.user.findMany({
+                    where: { id: { in: staff_ids }, company_id: session.user.companyId, status: 'Active' },
+                    select: { id: true }
+                })
+                if (users.length !== new Set(staff_ids).size) {
+                    return NextResponse.json({ error: 'Some assigned users were not found or are inactive in your company.' }, { status: 400 })
+                }
+            }
+            const { cash, card, expenses, payouts } = core.values
+            const total = grossRevenue({ cash_amount: cash, card_amount: card, ...payments.values })
 
             let imagesChanged = false
             const existingImageIds = existingReport.images.map((img: any) => img.id)
@@ -168,14 +198,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
             // Before/after audit payload (EditLog + SystemLog below).
             const changes: any = {
-                cash: { old: roundCents(existingReport.cash_amount as any), new: cash },
-                card: { old: roundCents(existingReport.card_amount as any), new: card },
-                expenses: { old: roundCents(existingReport.expenses_amount as any), new: expenses },
-                payouts: { old: roundCents(existingReport.payouts_amount as any), new: payouts },
-                total: { old: roundCents(existingReport.total_amount as any), new: total },
+                cash: { old: roundCents(existingReport.cash_amount), new: cash },
+                card: { old: roundCents(existingReport.card_amount), new: card },
+                expenses: { old: roundCents(existingReport.expenses_amount), new: expenses },
+                payouts: { old: roundCents(existingReport.payouts_amount), new: payouts },
+                total: { old: roundCents(existingReport.total_amount), new: total },
                 status: { old: existingReport.status, new: status || existingReport.status },
-                time_in: { old: (existingReport as any).time_in, new: time_in },
-                time_out: { old: (existingReport as any).time_out, new: time_out },
+                time_in: { old: existingReport.time_in, new: time_in },
+                time_out: { old: existingReport.time_out, new: time_out },
                 notes: { old: existingReport.notes, new: notes },
                 edit_reason: editReason || null,
                 was_verified: isVerified,
@@ -184,6 +214,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                 store_timezone: storeTimezone(existingReport.store)
             }
 
+            for (const field of PAYMENT_FIELDS) {
+                changes[field] = { old: roundCents(existingReport[field]), new: payments.values[field] }
+            }
+            changes.cash_denominations = {
+                old: existingReport.cash_denominations ?? null,
+                new: payments.denominations,
+            }
             if (imagesChanged) {
                 changes.images = "Modified (Images Added/Removed)"
             }
@@ -197,6 +234,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                         card_amount: card,
                         expenses_amount: expenses,
                         payouts_amount: payouts,
+                        ...payments.values,
+                        cash_denominations: payments.denominations === null ? undefined
+                            : (Object.keys(payments.denominations).length > 0 ? payments.denominations : null),
                         total_amount: total,
                         time_in: time_in || null,
                         time_out: time_out || null,
@@ -210,7 +250,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                 })
 
                 // Replace inventory usage if provided
-                if (inventory_usage !== undefined) {
+                if (inventoryUsage.usage !== null) {
                     // 1. Fetch old usages to restore inventory quantities
                     const oldUsages = await tx.inventoryUsage.findMany({ where: { report_id: id } })
                     for (const old of oldUsages) {
@@ -223,11 +263,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                     // 2. Delete old usages
                     await tx.inventoryUsage.deleteMany({ where: { report_id: id } })
 
-                    // 3. Apply new usages
-                    if (inventory_usage && inventory_usage.length > 0) {
-                        for (const usage of inventory_usage) {
-                            const qty = Number(usage.quantity) || 0
-                            if (qty <= 0) continue
+                    // 3. Apply new usages (items verified for this store)
+                    if (inventoryUsage.usage.length > 0) {
+                        for (const usage of inventoryUsage.usage) {
+                            const qty = usage.quantity
 
                             await tx.inventoryUsage.create({
                                 data: {
@@ -245,17 +284,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
                     }
                 }
 
-                if (sale_items !== undefined) {
+                if (saleItems.items !== null) {
                     await tx.saleItem.deleteMany({ where: { report_id: id } })
-                    if (sale_items.length > 0) {
+                    if (saleItems.items.length > 0) {
                         await tx.saleItem.createMany({
-                            data: sale_items.map((item: any) => ({
-                                report_id: id,
-                                category: item.category,
-                                description: item.description,
-                                quantity: Number(item.quantity) || 1,
-                                unit_price: Math.max(0, parseMoney(item.unit_price) ?? 0)
-                            }))
+                            data: saleItems.items.map(item => ({ report_id: id, ...item }))
                         })
                     }
                 }
@@ -362,13 +395,47 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     }
     const id = (await params).id
 
+    // Reason may arrive as JSON body { delete_reason | edit_reason | reason },
+    // ?reason= query param, or x-delete-reason header (DELETE bodies are
+    // dropped by some proxies, hence the fallbacks).
+    let deleteReason = ''
+    try {
+        const body = await req.clone().json().catch(() => null)
+        const raw = body?.delete_reason ?? body?.edit_reason ?? body?.reason
+        if (typeof raw === 'string') deleteReason = raw.trim()
+    } catch { /* no body */ }
+    if (!deleteReason) {
+        deleteReason = (new URL(req.url).searchParams.get('reason')
+            || req.headers.get('x-delete-reason') || '').trim()
+    }
+
     try {
         const existingReport = await prisma.dailyReport.findFirst({
-            where: { id, store: { company_id: session.user.companyId }, deleted_at: null }
+            where: { id, store: { company_id: session.user.companyId }, deleted_at: null },
+            include: { store: true }
         })
 
         if (!existingReport) {
             return NextResponse.json({ error: 'Report not found' }, { status: 404 })
+        }
+
+        // Verified / period-locked guard (mirrors PATCH): deleting a Verified
+        // report, or any report from before the current month (store
+        // timezone), requires a reason, recorded in the audit log. Ordinary
+        // current-month unverified deletes keep working with no reason.
+        const isVerified = existingReport.status === 'Verified'
+        const reportMonth = existingReport.report_date.toISOString().slice(0, 7)
+        const currentMonth = todayStr(existingReport.store).slice(0, 7)
+        const periodLocked = reportMonth < currentMonth
+        if ((isVerified || periodLocked) && !deleteReason) {
+            return NextResponse.json({
+                error: isVerified
+                    ? 'delete_reason is required when deleting a Verified report.'
+                    : 'delete_reason is required when deleting a report from before the current month (period locked).',
+                code: 'DELETE_REASON_REQUIRED',
+                was_verified: isVerified,
+                period_locked: periodLocked,
+            }, { status: 400 })
         }
 
         await prisma.$transaction([
@@ -385,8 +452,14 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
                     details: JSON.stringify({
                         store: existingReport.store_id,
                         report_date: existingReport.report_date,
-                        cash: existingReport.cash_amount,
-                        card: existingReport.card_amount
+                        status: existingReport.status,
+                        cash: roundCents(existingReport.cash_amount),
+                        card: roundCents(existingReport.card_amount),
+                        total: roundCents(existingReport.total_amount),
+                        delete_reason: deleteReason || null,
+                        was_verified: isVerified,
+                        period_locked: periodLocked,
+                        store_timezone: storeTimezone(existingReport.store),
                     })
                 }
             })

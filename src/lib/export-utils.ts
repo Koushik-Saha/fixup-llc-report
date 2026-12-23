@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import dayjs from 'dayjs'
+import { grossRevenue } from './metrics'
 import utc from 'dayjs/plugin/utc'
 
 dayjs.extend(utc)
@@ -32,16 +33,16 @@ export const generateMonthlyReportPDF = (
     const tableRows = data.map(r => [
         dayjs.utc(r.report_date).format('MM/DD/YYYY'),
         r.status,
-        (r.status !== 'Missing' && r.status !== 'Closed') ? `$${(Number(r.cash_amount || 0) + Number(r.card_amount || 0)).toFixed(2)}` : '—',
+        (r.status !== 'Missing' && r.status !== 'Closed') ? `$${grossRevenue(r).toFixed(2)}` : '—',
         (r.status !== 'Missing' && r.status !== 'Closed') ? `$${Number(r.cash_amount || 0).toFixed(2)}` : '—',
         (r.status !== 'Missing' && r.status !== 'Closed') ? `$${Number(r.card_amount || 0).toFixed(2)}` : '—',
         (r.status !== 'Missing' && r.status !== 'Closed') || (r.admin_expenses_amount || 0) > 0 ? `$${((r.status !== 'Missing' && r.status !== 'Closed' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0)).toFixed(2)}` : '—',
-        (r.status !== 'Missing' && r.status !== 'Closed') || (r.admin_expenses_amount || 0) > 0 ? `$${((r.status !== 'Missing' && r.status !== 'Closed' ? Number(r.cash_amount || 0) + Number(r.card_amount || 0) : 0) - ((r.status !== 'Missing' && r.status !== 'Closed' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0))).toFixed(2)}` : '—',
+        (r.status !== 'Missing' && r.status !== 'Closed') || (r.admin_expenses_amount || 0) > 0 ? `$${((r.status !== 'Missing' && r.status !== 'Closed' ? grossRevenue(r) : 0) - ((r.status !== 'Missing' && r.status !== 'Closed' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0))).toFixed(2)}` : '—',
         ...(withNotes ? [r.notes || ''] : [])
     ])
 
     // Add Totals Row
-    const tRevenue = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)) : 0), 0)
+    const tRevenue = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? grossRevenue(r) : 0), 0)
     const tCash = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? Number(r.cash_amount || 0) : 0), 0)
     const tCard = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? Number(r.card_amount || 0) : 0), 0)
     const tExp = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? (Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0)) : 0) + Number(r.admin_expenses_amount || 0), 0)
@@ -173,11 +174,11 @@ export const generateMonthlyReportCSV = (
     data.forEach(r => {
         const d = dayjs.utc(r.report_date).format('MM/DD/YYYY')
         const st = r.status
-        const rev = (st !== 'Missing' && st !== 'Closed') ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)).toFixed(2) : ''
+        const rev = (st !== 'Missing' && st !== 'Closed') ? grossRevenue(r).toFixed(2) : ''
         const cash = (st !== 'Missing' && st !== 'Closed') ? Number(r.cash_amount || 0).toFixed(2) : ''
         const card = (st !== 'Missing' && st !== 'Closed') ? Number(r.card_amount || 0).toFixed(2) : ''
         const exp = (st !== 'Missing' && st !== 'Closed') || (r.admin_expenses_amount || 0) > 0 ? ((st !== 'Missing' && st !== 'Closed' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0)).toFixed(2) : ''
-        const bal = (st !== 'Missing' && st !== 'Closed') || (r.admin_expenses_amount || 0) > 0 ? ((st !== 'Missing' && st !== 'Closed' ? Number(r.cash_amount || 0) + Number(r.card_amount || 0) : 0) - ((st !== 'Missing' && st !== 'Closed' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0))).toFixed(2) : ''
+        const bal = (st !== 'Missing' && st !== 'Closed') || (r.admin_expenses_amount || 0) > 0 ? ((st !== 'Missing' && st !== 'Closed' ? grossRevenue(r) : 0) - ((st !== 'Missing' && st !== 'Closed' ? Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0) : 0) + Number(r.admin_expenses_amount || 0))).toFixed(2) : ''
         const sub = r.submitted_by?.name || ''
         const notes = r.notes ? r.notes.replace(/"/g, '""') : ''
 
@@ -185,7 +186,7 @@ export const generateMonthlyReportCSV = (
     })
 
     // Totals Row
-    const tRevenue = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? (Number(r.cash_amount || 0) + Number(r.card_amount || 0)) : 0), 0)
+    const tRevenue = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? grossRevenue(r) : 0), 0)
     const tCash = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? Number(r.cash_amount || 0) : 0), 0)
     const tCard = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? Number(r.card_amount || 0) : 0), 0)
     const tExp = data.reduce((s, r) => s + (r.status !== 'Missing' && r.status !== 'Closed' ? (Number(r.expenses_amount || 0) + Number(r.payouts_amount || 0)) : 0) + Number(r.admin_expenses_amount || 0), 0)

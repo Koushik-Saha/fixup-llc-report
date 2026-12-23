@@ -8,10 +8,12 @@ import timezone from "dayjs/plugin/timezone"
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = "America/Los_Angeles"
+const TIMEZONE = DEFAULT_TIMEZONE // company default from lib/time; per-store tz applies server-side / via API payloads
 import { SkeletonRow } from "@/components/Skeleton"
 import { Pagination } from "@/components/Pagination"
 import { formatMoney } from "@/lib/money"
+import { grossRevenue } from "@/lib/metrics"
+import { DEFAULT_TIMEZONE } from "@/lib/time"
 
 type ReportSummary = {
     id: string
@@ -97,7 +99,7 @@ export default function StaffReportsPage() {
                                         {new Date(report.report_date).toLocaleDateString('en-US', { timeZone: 'UTC' })}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-right font-bold text-indigo-700">
-                                        {report.status !== 'Missing' ? `${formatMoney((Number(report.cash_amount || 0) + Number(report.card_amount || 0)))}` : '—'}
+                                        {report.status !== 'Missing' ? `${formatMoney(grossRevenue(report))}` : '—'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">
                                         {report.status !== 'Missing' ? `${formatMoney(Number(report.cash_amount || 0))}` : '—'}
@@ -109,7 +111,7 @@ export default function StaffReportsPage() {
                                         {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? `${formatMoney((Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) + Number(report.admin_expenses_amount || 0)))}` : '—'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-right font-black text-emerald-700">
-                                        {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? `${formatMoney(((Number(report.cash_amount || 0) + Number(report.card_amount || 0)) - (Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) + Number(report.admin_expenses_amount || 0))))}` : '—'}
+                                        {report.status !== 'Missing' || (report.admin_expenses_amount || 0) > 0 ? `${formatMoney((grossRevenue(report) - (Number(report.expenses_amount || 0) + Number(report.payouts_amount || 0) + Number(report.admin_expenses_amount || 0))))}` : '—'}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-center">
                                         <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full 

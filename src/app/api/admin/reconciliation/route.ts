@@ -3,12 +3,12 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import prisma from "@/lib/prisma"
 import { toCents, fromCents } from "@/lib/money"
-import { activeStoreWhere, grossRevenueCents, METRIC_DEFINITIONS } from "@/lib/metrics"
+import { activeStoreWhere, grossRevenueCents, digitalPaymentsCents, METRIC_DEFINITIONS } from "@/lib/metrics"
 import { DEFAULT_TIMEZONE, parseMonth } from "@/lib/time"
 
 // Definitions (lib/metrics): active stores only (inactive stores previously
 // made Reconciliation show more stores than Dashboard/Analytics); gross
-// revenue = cash + card; variance = actual cash − expected cash, in cents.
+// revenue = cash + card + digital payments; variance = actual cash − expected cash, in cents.
 // Invalid/future ?month= is a 400 (lib/time parseMonth).
 export async function GET(req: Request) {
     const session = await getServerSession(authOptions)
@@ -38,7 +38,9 @@ export async function GET(req: Request) {
             store_id: true,
             report_date: true,
             cash_amount: true,
-            card_amount: true,
+            card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true,
+            refunds: true, tax_collected: true, tips: true,
+            cash_float: true, cash_denominations: true,
             expected_cash: true,
             status: true,
             store: { select: { name: true, city: true } }
@@ -59,7 +61,17 @@ export async function GET(req: Request) {
             store_city: r.store.city,
             cash_amount: fromCents(cashCents),
             card_amount: fromCents(toCents(r.card_amount)),
-            // Gross revenue (cash+card), recomputed — not stored total_amount.
+            digital_amount: fromCents(digitalPaymentsCents(r)),
+            zelle_amount: fromCents(toCents(r.zelle_amount)),
+            venmo_amount: fromCents(toCents(r.venmo_amount)),
+            cashapp_amount: fromCents(toCents(r.cashapp_amount)),
+            apple_pay_amount: fromCents(toCents(r.apple_pay_amount)),
+            refunds: fromCents(toCents(r.refunds)),
+            tax_collected: fromCents(toCents(r.tax_collected)),
+            tips: fromCents(toCents(r.tips)),
+            cash_float: fromCents(toCents(r.cash_float)),
+            cash_denominations: r.cash_denominations ?? null,
+            // Gross revenue (cash+card+digital), recomputed — not stored total_amount.
             total_amount: fromCents(grossCents),
             gross_revenue: fromCents(grossCents),
             expected_cash: expectedCents !== null ? fromCents(expectedCents) : null,
@@ -69,10 +81,11 @@ export async function GET(req: Request) {
     })
 
     const storeMap: Record<string, { name: string; city: string; reports: number; varianceCents: number; flagged: number }> = {}
-    let totalCashCents = 0, totalCardCents = 0
+    let totalCashCents = 0, totalCardCents = 0, totalDigitalCents = 0
     reportData.forEach(r => {
         totalCashCents += toCents(r.cash_amount)
         totalCardCents += toCents(r.card_amount)
+        totalDigitalCents += toCents(r.digital_amount)
         if (!storeMap[r.store_id]) {
             storeMap[r.store_id] = { name: r.store_name, city: r.store_city, reports: 0, varianceCents: 0, flagged: 0 }
         }
@@ -110,7 +123,8 @@ export async function GET(req: Request) {
             total: reports.length,
             totalCash: fromCents(totalCashCents),
             totalCard: fromCents(totalCardCents),
-            grossRevenue: fromCents(totalCashCents + totalCardCents)
+            totalDigital: fromCents(totalDigitalCents),
+            grossRevenue: fromCents(totalCashCents + totalCardCents + totalDigitalCents)
         }
     })
 }

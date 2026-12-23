@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { isValidTimezone } from '@/lib/time'
 import { getManagerPermissions } from '@/lib/permissions'
+import { validateStoreTimeSettings } from '@/lib/store-settings'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,7 +58,12 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     const body = await req.json()
-    const { name, address, city, state, zip_code, block, max_members, status, operating_hours } = body
+    const { name, address, city, state, zip_code, block, max_members, status, operating_hours, timezone } = body
+
+    // Timezone / report cutoff / grace (Batch C): validate whichever are
+    // present; invalid values are a 400, never silently defaulted.
+    const timeSettings = validateStoreTimeSettings(body)
+    if (!timeSettings.ok) return NextResponse.json({ error: timeSettings.error }, { status: 400 })
 
     const existingStore = await prisma.store.findFirst({
         where: { id, company_id: session.user.companyId }
@@ -64,24 +71,40 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (!existingStore) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
     // Managers cannot change store status
-    const updateData: any = { name, address, city, state, zip_code, block: block || null, max_members: Number(max_members), operating_hours }
+    if (timezone !== undefined && !isValidTimezone(timezone)) {
+        return NextResponse.json({ error: 'timezone must be a valid IANA timezone' }, { status: 400 })
+    }
+    const updateData: any = { name, address, city, state, zip_code, block: block || null, max_members: Number(max_members), operating_hours, ...timeSettings.value }
     if (session.user.role !== 'Manager') {
         updateData.status = status
     }
 
-    const store = await prisma.store.update({
-        where: { id },
-        data: updateData
-    })
-
-    await prisma.systemLog.create({
-        data: {
-            user_id: session.user.id,
-            action: 'STORE_UPDATE',
-            entity: 'Store',
-            entity_id: store.id,
-            details: JSON.stringify({ changes: { name, address, city, state, zip_code, block, max_members, status } })
-        }
+    const store = await prisma.$transaction(async (tx) => {
+        const updated = await tx.store.update({ where: { id }, data: updateData })
+        await tx.systemLog.create({
+            data: {
+                user_id: session.user.id,
+                action: 'STORE_UPDATE',
+                entity: 'Store',
+                entity_id: updated.id,
+                details: JSON.stringify({
+                    changes: { name, address, city, state, zip_code, block, max_members, status },
+                    time_settings: {
+                        before: {
+                            timezone: existingStore.timezone,
+                            report_cutoff_time: existingStore.report_cutoff_time,
+                            report_grace_minutes: existingStore.report_grace_minutes,
+                        },
+                        after: {
+                            timezone: updated.timezone,
+                            report_cutoff_time: updated.report_cutoff_time,
+                            report_grace_minutes: updated.report_grace_minutes,
+                        },
+                    },
+                })
+            }
+        })
+        return updated
     })
 
     return NextResponse.json(store)

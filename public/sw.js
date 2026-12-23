@@ -1,16 +1,26 @@
-const CACHE_NAME = 'fixitup-v1';
+// FixUp service worker. Bump CACHE_NAME on shell changes so old caches purge.
+// Strategy: API + non-GET always network (report POSTs are queued by the
+// app itself in localStorage when offline — see src/lib/offline-queue.ts);
+// navigations network-first with a cached copy of the same page as the
+// offline fallback (so the entry form opens offline after one online
+// visit), then /staff/report/new, then /staff/home; static assets
+// stale-while-revalidate.
+const CACHE_NAME = 'fixitup-v2';
 const STATIC_ASSETS = [
   '/',
   '/staff/home',
+  '/staff/report/new',
   '/icon-192x192.png',
   '/icon-512x512.png',
   '/manifest.json',
 ];
 
-// Install: cache static assets
+// Install: cache static assets (best-effort; auth redirects may fail some)
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(STATIC_ASSETS.map((url) => cache.add(url)))
+    )
   );
   self.skipWaiting();
 });
@@ -34,10 +44,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // For navigation requests: network first, fallback to /staff/home
+  // Navigation: network first, cache a copy, offline fallback to the same
+  // page, then the report entry form, then staff home.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('/staff/home'))
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(async () =>
+          (await caches.match(request)) ||
+          (await caches.match('/staff/report/new')) ||
+          caches.match('/staff/home')
+        )
     );
     return;
   }
@@ -50,7 +73,7 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
         }
         return response;
-      });
+      }).catch(() => cached);
       return cached || fetched;
     })
   );

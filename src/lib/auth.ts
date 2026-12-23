@@ -21,10 +21,16 @@ export const authOptions: NextAuthOptions = {
                     where: { email: credentials.email },
                     include: {
                         storeMembers: true,
+                        company: { select: { status: true, deleted_at: true } },
                     }
                 })
 
                 if (!user || user.status !== "Active") {
+                    return null
+                }
+                // Soft-deleted company: its users cannot log in (SuperAdmin exempt).
+                if (user.role !== "SuperAdmin" &&
+                    (user.company?.status === "Deleted" || user.company?.deleted_at)) {
                     return null
                 }
 
@@ -95,7 +101,8 @@ export const authOptions: NextAuthOptions = {
                     role: user.role,
                     storeId: storeId,
                     status: user.status,
-                    companyId: user.company_id
+                    companyId: user.company_id,
+                    companyStatus: user.company?.status || "Active"
                 }
             }
         })
@@ -108,6 +115,7 @@ export const authOptions: NextAuthOptions = {
                 token.status = (user as any).status
                 token.storeId = user.storeId
                 token.companyId = (user as any).companyId
+                token.companyStatus = (user as any).companyStatus || "Active"
             }
 
             // Re-sync status from DB every 5 minutes to catch deactivated users
@@ -117,10 +125,11 @@ export const authOptions: NextAuthOptions = {
                 try {
                     const dbUser = await prisma.user.findUnique({
                         where: { id: token.id as string },
-                        select: { status: true }
+                        select: { status: true, company: { select: { status: true } } }
                     })
                     if (dbUser) {
                         token.status = dbUser.status
+                        token.companyStatus = dbUser.company?.status || "Active"
                     }
                 } catch (error) {
                     console.error('Failed to re-sync status in JWT context', error)
@@ -133,6 +142,9 @@ export const authOptions: NextAuthOptions = {
             if (token) {
                 // If the user's status is not Active, invalidate the session immediately
                 if (token.status !== 'Active') {
+                    return null as any
+                }
+                if (token.role !== 'SuperAdmin' && token.companyStatus === 'Deleted') {
                     return null as any
                 }
 

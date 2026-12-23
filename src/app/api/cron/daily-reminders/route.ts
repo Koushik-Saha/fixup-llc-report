@@ -1,14 +1,7 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
-import dayjs from 'dayjs'
-import utc from 'dayjs/plugin/utc'
-import timezone from 'dayjs/plugin/timezone'
 import { sendMissingReportReminder } from '@/lib/email'
-
-dayjs.extend(utc)
-dayjs.extend(timezone)
-
-const TIMEZONE = 'America/Los_Angeles'
+import { addDaysStr, dateOnlyUtc, DEFAULT_TIMEZONE, isStoreOpenOn, todayStr } from '@/lib/time'
 
 // Vercel CRON or external generic CRON hook
 export async function GET(req: Request) {
@@ -22,9 +15,10 @@ export async function GET(req: Request) {
     }
 
     try {
-        const nowTz = dayjs().tz(TIMEZONE)
-        const yesterdayStr = nowTz.subtract(1, 'day').format('YYYY-MM-DD')
-        const yesterdayObj = new Date(`${yesterdayStr}T00:00:00.000Z`)
+        const now = new Date()
+        // Company-default yesterday, kept in the response for compatibility;
+        // each store is actually checked for ITS store-local yesterday.
+        const yesterdayStr = addDaysStr(todayStr(DEFAULT_TIMEZONE, now), -1)
 
         // Fetch all active stores
         const stores = await prisma.store.findMany({
@@ -32,6 +26,8 @@ export async function GET(req: Request) {
             select: {
                 id: true,
                 name: true,
+                timezone: true,
+                operating_hours: true,
                 members: {
                     where: { 
                         status: 'Active',
@@ -49,23 +45,24 @@ export async function GET(req: Request) {
 
         // Iterate through stores
         for (const store of stores) {
-            // Check if there is an existing report for yesterday
+            const storeYesterday = addDaysStr(todayStr(store, now), -1)
+            if (!isStoreOpenOn(store, storeYesterday)) continue // closed: never missing
             const existingReport = await prisma.dailyReport.findUnique({
                 where: {
                     store_id_report_date: {
                         store_id: store.id,
-                        report_date: yesterdayObj
+                        report_date: dateOnlyUtc(storeYesterday)
                     }
                 }
             })
 
             // If a report is genuinely missing
             if (!existingReport && store.members.length > 0) {
-                logs.push(`Missing report for ${store.name}. Messaging ${store.members.length} active staff.`)
-                
+                logs.push(`Missing report for ${store.name} (${storeYesterday}). Messaging ${store.members.length} active staff.`)
+
                 for (const member of store.members) {
                     const { email, name } = member.user
-                    await sendMissingReportReminder(email, name, store.name, yesterdayStr)
+                    await sendMissingReportReminder(email, name, store.name, storeYesterday)
                     emailsSent++
                 }
             }
@@ -82,6 +79,6 @@ export async function GET(req: Request) {
 
     } catch (error: any) {
         console.error('Error dispatching daily reminders:', error)
-        return NextResponse.json({ error: 'Internal Server Error', details: error.message }, { status: 500 })
+        return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 })
     }
 }

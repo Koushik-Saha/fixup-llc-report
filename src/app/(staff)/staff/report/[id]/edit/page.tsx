@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import toast from "react-hot-toast"
 import { formatMoney } from "@/lib/money"
+import PaymentMethodsFields, { digitalTotal } from "@/components/PaymentMethodsFields"
+import { emptyPaymentFormState, paymentFormStateFromReport, paymentPayload } from "@/lib/report-payments"
 
 export default function StaffEditReportPage({ params }: { params: Promise<{ id: string }> }) {
     const router = useRouter()
@@ -16,6 +18,7 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
     const [card, setCard] = useState("")
     const [expenses, setExpenses] = useState("")
     const [payouts, setPayouts] = useState("")
+    const [payments, setPayments] = useState(emptyPaymentFormState)
     const [timeIn, setTimeIn] = useState("")
     const [timeOut, setTimeOut] = useState("")
     const [notes, setNotes] = useState("")
@@ -48,6 +51,7 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                     setCard(Number(data.card_amount || 0).toFixed(2))
                     setExpenses(Number(data.expenses_amount || 0).toFixed(2))
                     setPayouts(Number(data.payouts_amount || 0).toFixed(2))
+                    setPayments(paymentFormStateFromReport(data))
 
                     // Format the time strings for the input fields
                     if (data.time_in) {
@@ -111,6 +115,7 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                     card_amount: card,
                     expenses_amount: expenses,
                     payouts_amount: payouts,
+                    ...paymentPayload(payments),
                     time_in: timeInObj ? timeInObj.toISOString() : null,
                     time_out: timeOutObj ? timeOutObj.toISOString() : null,
                     notes,
@@ -161,11 +166,11 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                         <div>
                             <label className="block text-sm font-medium text-gray-700">Cash Amount ($)</label>
                             <input
-                                type="number"
+                                type="number" inputMode="decimal"
                                 step="0.01"
                                 required
                                 min="0"
-                                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                                className="mt-1 block w-full px-4 py-3 min-h-[52px] text-lg border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
                                 value={cash}
                                 onChange={(e) => setCash(e.target.value)}
                             />
@@ -173,11 +178,11 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                         <div>
                             <label className="block text-sm font-medium text-gray-700">Card Amount ($)</label>
                             <input
-                                type="number"
+                                type="number" inputMode="decimal"
                                 step="0.01"
                                 required
                                 min="0"
-                                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                                className="mt-1 block w-full px-4 py-3 min-h-[52px] text-lg border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
                                 value={card}
                                 onChange={(e) => setCard(e.target.value)}
                             />
@@ -188,10 +193,10 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                         <div>
                             <label className="block text-sm font-medium text-gray-700">Expenses Amount ($)</label>
                             <input
-                                type="number"
+                                type="number" inputMode="decimal"
                                 step="0.01"
                                 min="0"
-                                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                                className="mt-1 block w-full px-4 py-3 min-h-[52px] text-lg border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
                                 value={expenses}
                                 onChange={(e) => setExpenses(e.target.value)}
                             />
@@ -199,10 +204,10 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                         <div>
                             <label className="block text-sm font-medium text-gray-700">Payouts Amount ($)</label>
                             <input
-                                type="number"
+                                type="number" inputMode="decimal"
                                 step="0.01"
                                 min="0"
-                                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                                className="mt-1 block w-full px-4 py-3 min-h-[52px] text-lg border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
                                 value={payouts}
                                 onChange={(e) => setPayouts(e.target.value)}
                             />
@@ -215,7 +220,7 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                             <input
                                 type="time"
                                 required
-                                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                                className="mt-1 block w-full px-4 py-3 min-h-[52px] text-lg border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
                                 value={timeIn}
                                 onChange={(e) => setTimeIn(e.target.value)}
                             />
@@ -225,12 +230,15 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                             <input
                                 type="time"
                                 required
-                                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                                className="mt-1 block w-full px-4 py-3 min-h-[52px] text-lg border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
                                 value={timeOut}
                                 onChange={(e) => setTimeOut(e.target.value)}
                             />
                         </div>
                     </div>
+
+                    <PaymentMethodsFields value={payments} onChange={setPayments}
+                        netCash={Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0)} />
 
                     <div className="bg-gray-50 p-4 rounded-md space-y-2">
                         <div className="flex justify-between items-center text-sm">
@@ -240,9 +248,9 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                             </span>
                         </div>
                         <div className="flex justify-between items-center pt-2 border-t border-gray-200">
-                            <span className="text-gray-700 font-bold">New Final Total:</span>
+                            <span className="text-gray-700 font-bold">New Total Deposit (Net Cash + Card + Digital):</span>
                             <span className="text-xl font-bold text-gray-900">
-                                {formatMoney((Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0) + Number(card || 0)))}
+                                {formatMoney((Number(cash || 0) - Number(expenses || 0) - Number(payouts || 0) + Number(card || 0) + digitalTotal(payments)))}
                             </span>
                         </div>
                     </div>
@@ -309,23 +317,23 @@ export default function StaffEditReportPage({ params }: { params: Promise<{ id: 
                         <label className="block text-sm font-medium text-gray-700">Notes (Optional)</label>
                         <textarea
                             rows={3}
-                            className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                            className="mt-1 block w-full px-4 py-3 min-h-[52px] text-lg border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
                             value={notes}
                             onChange={(e) => setNotes(e.target.value)}
                         />
                     </div>
 
-                    <div className="flex gap-4 pt-4 border-t">
+                    <div className="flex gap-4 pt-4 border-t sticky bottom-0 bg-white/95 backdrop-blur py-3">
                         <Link
                             href={`/staff/report/${id}`}
-                            className="flex-1 py-3 px-4 text-center border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 font-medium"
+                            className="flex-1 py-4 min-h-[56px] px-4 text-center border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 font-medium"
                         >
                             Cancel
                         </Link>
                         <button
                             type="submit"
                             disabled={submitting}
-                            className="flex-1 py-3 px-4 border border-transparent rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 font-medium disabled:opacity-50"
+                            className="flex-1 py-4 min-h-[56px] text-lg px-4 border border-transparent rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 font-medium disabled:opacity-50"
                         >
                             {submitting ? 'Saving...' : 'Save Changes'}
                         </button>

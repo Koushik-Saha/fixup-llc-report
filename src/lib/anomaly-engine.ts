@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma'
+import { grossRevenue } from '@/lib/metrics'
 
 export async function evaluateReportForAnomalies(reportId: string) {
     try {
@@ -28,7 +29,8 @@ export async function evaluateReportForAnomalies(reportId: string) {
         }
 
         // Rule 2: High Expense Ratio
-        const totalRev = Number(report.total_amount)
+        // Gross recomputed (cash+card+digital); stored total_amount mixes definitions historically.
+        const totalRev = grossRevenue(report)
         const expenses = Number(report.expenses_amount)
 
         if (totalRev > 100 && expenses > totalRev * 0.3) {
@@ -50,11 +52,11 @@ export async function evaluateReportForAnomalies(reportId: string) {
             },
             orderBy: { report_date: 'desc' },
             take: 30,
-            select: { total_amount: true }
+            select: { cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true }
         })
 
         if (pastReports.length >= 7) { // Need at least a week of data to establish a baseline
-            const sum = pastReports.reduce((acc, r) => acc + Number(r.total_amount), 0)
+            const sum = pastReports.reduce((acc, r) => acc + grossRevenue(r), 0)
             const avg = sum / pastReports.length
 
             if (avg > 200 && totalRev < avg * 0.6) {

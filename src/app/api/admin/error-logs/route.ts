@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { clampPagination } from '@/lib/pagination'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 
@@ -10,8 +11,7 @@ export async function GET(req: Request) {
     if (session?.user?.role !== 'Admin') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { searchParams } = new URL(req.url)
-    const limit = Number(searchParams.get('limit')) || 50
-    const page = Number(searchParams.get('page')) || 1
+    const { page, limit } = clampPagination(searchParams, { defaultLimit: 50, maxLimit: 100 })
 
     const logs = await prisma.errorLog.findMany({
         where: { company_id: session.user.companyId },

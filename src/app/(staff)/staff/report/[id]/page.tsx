@@ -6,11 +6,14 @@ import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
 import { formatMoney } from "@/lib/money"
+import { grossRevenue } from "@/lib/metrics"
+import { PaymentBreakdown } from "@/components/PaymentMethodsFields"
+import { DEFAULT_TIMEZONE } from "@/lib/time"
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = "America/Los_Angeles"
+const TIMEZONE = DEFAULT_TIMEZONE // company default from lib/time; per-store tz applies server-side / via API payloads
 
 export default function ReportDetailPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = use(params)
@@ -144,11 +147,13 @@ export default function ReportDetailPage({ params }: { params: Promise<{ id: str
                         <p className="text-lg font-bold text-gray-800">{formatMoney(netCash)}</p>
                     </div>
                     <div className="p-4 sm:p-5 flex justify-between items-center bg-gray-50 rounded-b-xl sm:rounded-none sm:rounded-br-xl">
-                        <p className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Total Sales</p>
-                        <p className="text-2xl font-black text-gray-900">{formatMoney(Number(report.total_amount))}</p>
+                        <p className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Gross Revenue</p>
+                        <p className="text-2xl font-black text-gray-900">{formatMoney(grossRevenue(report))}</p>
                     </div>
                 </div>
             </div>
+
+            <PaymentBreakdown report={report} />
 
             {/* Notes */}
             {report.notes && (

@@ -117,7 +117,7 @@ export default function RegisterPage() {
                         </div>
 
                         <div>
-                            <label className="block text-sm font-medium text-gray-700">Password</label>
+                            <label className="block text-sm font-medium text-gray-700">Password (at least 12 characters)</label>
                             <input
                                 required
                                 type="password"
@@ -127,6 +127,11 @@ export default function RegisterPage() {
                             />
                         </div>
 
+                        <p className="text-xs text-gray-500">
+                            After registering you&apos;ll set up your first store and invite staff.
+                            By registering you agree to our <Link href="/terms" className="text-indigo-600 hover:underline">Terms</Link> and{' '}
+                            <Link href="/privacy" className="text-indigo-600 hover:underline">Privacy Policy</Link>.
+                        </p>
                         <div>
                             <button
                                 type="submit"

@@ -3,14 +3,8 @@ import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getManagerPermissions } from '@/lib/permissions'
-import dayjs from 'dayjs'
-import utc from 'dayjs/plugin/utc'
-import timezone from 'dayjs/plugin/timezone'
-
-dayjs.extend(utc)
-dayjs.extend(timezone)
-
-const TIMEZONE = 'America/Los_Angeles'
+import { dateOnlyUtc, parseDateStr } from '@/lib/time'
+import { clampPagination } from '@/lib/pagination'
 
 export const dynamic = 'force-dynamic'
 
@@ -52,16 +46,22 @@ export async function GET(req: Request) {
         where.store_id = storeId
     }
 
+    // expense_date/report_date are @db.Date: compare date-only UTC bounds
+    // (lib/time), not timezone-shifted timestamps.
+    if ((startDateStr && !parseDateStr(startDateStr)) || (endDateStr && !parseDateStr(endDateStr))) {
+        return NextResponse.json({ error: 'startDate/endDate must be YYYY-MM-DD' }, { status: 400 })
+    }
     if (startDateStr || endDateStr) {
         where.expense_date = {}
-        if (startDateStr) where.expense_date.gte = dayjs.tz(`${startDateStr}T00:00:00`, TIMEZONE).toDate()
-        if (endDateStr) where.expense_date.lte = dayjs.tz(`${endDateStr}T23:59:59`, TIMEZONE).toDate()
+        if (startDateStr) where.expense_date.gte = dateOnlyUtc(startDateStr)
+        if (endDateStr) where.expense_date.lte = dateOnlyUtc(endDateStr)
     }
 
     try {
         const [expenses, dailyReports] = await Promise.all([
             prisma.storeExpense.findMany({
                 where,
+                take: 1000,
                 orderBy: { expense_date: 'desc' },
                 include: {
                     store: { select: { name: true } },
@@ -80,6 +80,8 @@ export async function GET(req: Request) {
                     ],
                     store: { company_id: session.user.companyId }
                 },
+                take: 1000,
+                orderBy: { report_date: 'desc' },
                 include: {
                     store: { select: { name: true } },
                     submitted_by: { select: { name: true } }
@@ -140,6 +142,12 @@ export async function GET(req: Request) {
             return new Date(b.expense_date).getTime() - new Date(a.expense_date).getTime()
         })
 
+        // Optional server pagination (?page=&limit=, limit ≤ 200); without
+        // params the full (capped) combined list is returned as before.
+        if (searchParams.has('page') || searchParams.has('limit')) {
+            const { skip, limit } = clampPagination(searchParams, { defaultLimit: 50, maxLimit: 200 })
+            return NextResponse.json(combined.slice(skip, skip + limit))
+        }
         return NextResponse.json(combined)
     } catch (err: any) {
         console.error('Expenses Fetch Error:', err)

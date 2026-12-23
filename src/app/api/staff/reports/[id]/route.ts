@@ -7,15 +7,10 @@ import { sendIrregularEditAlert } from '@/lib/email'
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
-import dayjs from 'dayjs'
-import utc from 'dayjs/plugin/utc'
-import timezone from 'dayjs/plugin/timezone'
-
-dayjs.extend(utc)
-dayjs.extend(timezone)
-
-const TIMEZONE = 'America/Los_Angeles'
-
+import { roundCents } from '@/lib/money'
+import { grossRevenue } from '@/lib/metrics'
+import { parseCoreAmounts, parseReportPayments, parseSaleItems, parseInventoryUsage, PAYMENT_FIELDS } from '@/lib/report-payments'
+import { todayStr } from '@/lib/time'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -27,21 +22,32 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         where: { id: report_id, deleted_at: null },
         include: {
             images: true,
-            store: { select: { name: true, city: true, state: true } },
+            store: { select: { name: true, city: true, state: true, timezone: true } },
             submitted_by: { select: { name: true, email: true } }
         }
     })
 
     if (!report) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
+    // Company scope for every role (SuperAdmin excepted): an Admin/Manager
+    // from another company must not read this report.
+    const reportStore = await prisma.store.findUnique({
+        where: { id: report.store_id }, select: { company_id: true, timezone: true }
+    })
+    if (session.user.role !== 'SuperAdmin' && reportStore?.company_id !== session.user.companyId) {
+        return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    }
+
     // If staff, verify accessing their own store's report and only for current month
     if (session.user.role === 'Staff') {
         if (session.user.storeId !== report.store_id) {
             return NextResponse.json({ error: 'Unauthorized to view this report' }, { status: 403 })
         }
-        const nowTz = dayjs().tz(TIMEZONE)
-        const reportMonth = dayjs.utc(report.report_date).tz(TIMEZONE).format('YYYY-MM')
-        const currentMonth = nowTz.format('YYYY-MM')
+        // report_date is @db.Date: its month is the date-only month,
+        // never shifted by a timezone conversion; current month is in
+        // the store's timezone (lib/time todayStr).
+        const reportMonth = report.report_date.toISOString().slice(0, 7)
+        const currentMonth = todayStr(reportStore).slice(0, 7)
         if (reportMonth !== currentMonth) {
             return NextResponse.json({ error: 'Staff members can only access reports for the current month.' }, { status: 403 })
         }
@@ -93,13 +99,20 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     })
 
     if (!existingReport) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    if (existingReport.store_id !== store_id) {
+    if (existingReport.store_id !== store_id || existingReport.store.company_id !== session.user.companyId) {
+        return NextResponse.json({ error: 'Unauthorized to edit this report' }, { status: 403 })
+    }
+    // Membership must still be active (session storeId can be stale).
+    const membership = await prisma.storeMember.findFirst({
+        where: { store_id: existingReport.store_id, user_id: session.user.id, status: 'Active' },
+        select: { id: true }
+    })
+    if (!membership) {
         return NextResponse.json({ error: 'Unauthorized to edit this report' }, { status: 403 })
     }
 
-    const nowTz = dayjs().tz(TIMEZONE)
-    const reportMonth = dayjs.utc(existingReport.report_date).tz(TIMEZONE).format('YYYY-MM')
-    const currentMonth = nowTz.format('YYYY-MM')
+    const reportMonth = existingReport.report_date.toISOString().slice(0, 7)
+    const currentMonth = todayStr(existingReport.store).slice(0, 7)
     if (reportMonth !== currentMonth) {
         return NextResponse.json({ error: 'Staff members can only edit reports for the current month.' }, { status: 403 })
     }
@@ -109,21 +122,47 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     const body = await req.json()
-    const { cash_amount, card_amount, expenses_amount, payouts_amount, time_in, time_out, notes, sale_items, inventory_usage } = body
+    const { time_in, time_out, notes, sale_items, inventory_usage } = body
 
-    // Calculate what changed
-    const netCash = Number(cash_amount) - (Number(expenses_amount) || 0) - (Number(payouts_amount) || 0)
-    const total = netCash + Number(card_amount)
+    // Validated amounts (parseMoney, non-negative). Omitted fields keep
+    // their existing values; total_amount stores GROSS revenue
+    // (cash + card + digital), never net-of-expenses (lib/metrics).
+    const core = parseCoreAmounts(body, existingReport)
+    if (!core.ok) return NextResponse.json({ error: core.error }, { status: 400 })
+    const payments = parseReportPayments(body, existingReport)
+    if (!payments.ok) return NextResponse.json({ error: payments.error }, { status: 400 })
+    const saleItems = parseSaleItems(sale_items)
+    if (!saleItems.ok) return NextResponse.json({ error: saleItems.error }, { status: 400 })
+    const inventoryUsage = parseInventoryUsage(inventory_usage)
+    if (!inventoryUsage.ok) return NextResponse.json({ error: inventoryUsage.error }, { status: 400 })
+    if (inventoryUsage.usage && inventoryUsage.usage.length > 0) {
+        const items = await prisma.inventoryItem.findMany({
+            where: { id: { in: inventoryUsage.usage.map(u => u.item_id) }, store_id: existingReport.store_id },
+            select: { id: true }
+        })
+        if (items.length !== new Set(inventoryUsage.usage.map(u => u.item_id)).size) {
+            return NextResponse.json({ error: 'Inventory item not found for this store' }, { status: 400 })
+        }
+    }
+    const { cash, card, expenses, payouts } = core.values
+    const total = grossRevenue({ cash_amount: cash, card_amount: card, ...payments.values })
 
-    const changes = {
-        cash: { old: Number(existingReport.cash_amount), new: Number(cash_amount) },
-        card: { old: Number(existingReport.card_amount), new: Number(card_amount) },
-        expenses: { old: Number(existingReport.expenses_amount), new: Number(expenses_amount) || 0 },
-        payouts: { old: Number(existingReport.payouts_amount), new: Number(payouts_amount) || 0 },
-        total: { old: Number(existingReport.total_amount), new: total },
-        time_in: { old: (existingReport as any).time_in, new: time_in },
-        time_out: { old: (existingReport as any).time_out, new: time_out },
+    const changes: Record<string, unknown> = {
+        cash: { old: roundCents(existingReport.cash_amount), new: cash },
+        card: { old: roundCents(existingReport.card_amount), new: card },
+        expenses: { old: roundCents(existingReport.expenses_amount), new: expenses },
+        payouts: { old: roundCents(existingReport.payouts_amount), new: payouts },
+        total: { old: roundCents(existingReport.total_amount), new: total },
+        time_in: { old: existingReport.time_in, new: time_in },
+        time_out: { old: existingReport.time_out, new: time_out },
         notes: { old: existingReport.notes, new: notes }
+    }
+    for (const field of PAYMENT_FIELDS) {
+        changes[field] = { old: roundCents(existingReport[field]), new: payments.values[field] }
+    }
+    changes.cash_denominations = {
+        old: existingReport.cash_denominations ?? null,
+        new: payments.denominations,
     }
 
     try {
@@ -132,10 +171,13 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
             const report = await tx.dailyReport.update({
                 where: { id: report_id },
                 data: {
-                    cash_amount: Number(cash_amount),
-                    card_amount: Number(card_amount),
-                    expenses_amount: Number(expenses_amount) || 0,
-                    payouts_amount: Number(payouts_amount) || 0,
+                    cash_amount: cash,
+                    card_amount: card,
+                    expenses_amount: expenses,
+                    payouts_amount: payouts,
+                    ...payments.values,
+                    cash_denominations: payments.denominations === null ? undefined
+                        : (Object.keys(payments.denominations).length > 0 ? payments.denominations : null),
                     total_amount: total,
                     time_in: time_in || null,
                     time_out: time_out || null,
@@ -144,8 +186,18 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                 }
             })
 
+            // Replace sale items if provided (validated above)
+            if (saleItems.items !== null) {
+                await tx.saleItem.deleteMany({ where: { report_id: report_id } })
+                if (saleItems.items.length > 0) {
+                    await tx.saleItem.createMany({
+                        data: saleItems.items.map(item => ({ report_id, ...item }))
+                    })
+                }
+            }
+
             // Replace inventory usage if provided
-            if (inventory_usage !== undefined) {
+            if (inventoryUsage.usage !== null) {
                 // 1. Fetch old usages to restore inventory quantities
                 const oldUsages = await tx.inventoryUsage.findMany({ where: { report_id: report_id } })
                 for (const old of oldUsages) {
@@ -158,11 +210,10 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                 // 2. Delete old usages
                 await tx.inventoryUsage.deleteMany({ where: { report_id: report_id } })
 
-                // 3. Apply new usages
-                if (inventory_usage && inventory_usage.length > 0) {
-                    for (const usage of inventory_usage) {
-                        const qty = Number(usage.quantity) || 0
-                        if (qty <= 0) continue
+                // 3. Apply new usages (items verified to belong to this store)
+                if (inventoryUsage.usage.length > 0) {
+                    for (const usage of inventoryUsage.usage) {
+                        const qty = usage.quantity
 
                         await tx.inventoryUsage.create({
                             data: {

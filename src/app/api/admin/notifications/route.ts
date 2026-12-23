@@ -9,7 +9,9 @@ import timezone from "dayjs/plugin/timezone"
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = "America/Los_Angeles"
+import { DEFAULT_TIMEZONE, dateOnlyUtc, isReportDue, todayStr as storeTodayStr } from "@/lib/time"
+
+const TIMEZONE = DEFAULT_TIMEZONE // company-level dates (payroll reminder)
 
 // GET — list notifications (latest 50)
 export async function GET() {
@@ -41,16 +43,30 @@ export async function POST() {
 
     const activeStores = await prisma.store.findMany({
         where: { status: 'Active', company_id: session.user.companyId },
-        select: { id: true, name: true }
+        select: {
+            id: true, name: true, timezone: true,
+            report_cutoff_time: true, report_grace_minutes: true, operating_hours: true,
+        }
     })
 
+    // Each store's "today" is its own timezone date, and it is only
+    // Missing at/after its cutoff + grace (before that: Pending, no alarm).
+    const nowDate = new Date()
+    const storeToday = new Map(activeStores.map(s => [s.id, storeTodayStr(s, nowDate)]))
+    const distinctDates = Array.from(new Set(storeToday.values()))
     const todaysReports = await prisma.dailyReport.findMany({
-        where: { report_date: todayObj, store: { company_id: session.user.companyId } },
-        select: { store_id: true }
+        where: {
+            report_date: { in: distinctDates.map(d => dateOnlyUtc(d)) },
+            store: { company_id: session.user.companyId },
+            deleted_at: null,
+        },
+        select: { store_id: true, report_date: true }
     })
 
-    const reportedIds = new Set(todaysReports.map(r => r.store_id))
-    const missingStores = activeStores.filter(s => !reportedIds.has(s.id))
+    const reportedKeys = new Set(todaysReports.map(r => `${r.store_id}|${r.report_date.toISOString().slice(0, 10)}`))
+    const missingStores = activeStores.filter(s =>
+        isReportDue(s, nowDate, storeToday.get(s.id)) &&
+        !reportedKeys.has(`${s.id}|${storeToday.get(s.id)}`))
 
     const created = []
 
@@ -70,7 +86,7 @@ export async function POST() {
                     company_id: session.user.companyId,
                     type: 'MISSING_REPORT',
                     title: `Missing Report — ${store.name}`,
-                    message: `${store.name} has not submitted a daily report for ${now.format('MMMM D, YYYY')}.`,
+                    message: `${store.name} has not submitted a daily report for ${storeToday.get(store.id)}.`,
                     store_id: store.id
                 }
             })

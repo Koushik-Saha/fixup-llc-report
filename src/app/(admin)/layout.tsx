@@ -128,6 +128,9 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                             {isAdmin && navLink('/admin/categories', '🏷️ Categories')}
                             {isAdmin && navLink('/admin/inventory', '📦 Inventory')}
                             {mp(managerPerms.users.view, '/admin/users', '👥 Users')}
+                            {isAdmin && navLink('/admin/onboarding', '🚀 Setup Wizard')}
+                            {navLink('/admin/invites', '✉️ Invites')}
+                            {isAdmin && navLink('/admin/import', '⬆️ CSV Import')}
                             {isAdmin && navLink('/admin/work-hours', '⏱️ Work Hours', 'text-blue-400')}
                             {isAdmin && navLink('/admin/time-logs', '⏰ Time Logs', 'text-sky-400')}
                             {isAdmin && navLink('/admin/payroll', '💰 Payroll', 'text-green-400', true)}
@@ -163,6 +166,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                     {isAdmin && navLink('/admin/error-logs', '🚨 Error Logs')}
                     {isAdmin && navLink('/admin/permissions', '🛡️ Permissions', 'text-amber-400')}
                     {isAdmin && navLink('/admin/settings/security', '🔐 Security (2FA)')}
+                    {isAdmin && navLink('/admin/settings/data', '💾 Data & Exports')}
                     {navLink('/admin/settings/password', '🔑 Change Password')}
                 </nav>
             </aside>

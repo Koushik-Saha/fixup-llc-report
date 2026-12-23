@@ -99,6 +99,7 @@ export async function GET(req: Request) {
 
     const users = await prisma.user.findMany({
         where,
+        take: 500,
         orderBy: { createdAt: 'desc' },
         select: {
             id: true,

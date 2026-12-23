@@ -9,7 +9,10 @@ import timezone from 'dayjs/plugin/timezone'
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const TIMEZONE = 'America/Los_Angeles'
+import { DEFAULT_TIMEZONE } from '@/lib/time'
+import { clampPagination } from '@/lib/pagination'
+
+const TIMEZONE = DEFAULT_TIMEZONE // company-level log timestamps
 
 export const dynamic = 'force-dynamic'
 
@@ -24,9 +27,7 @@ export async function GET(req: Request) {
     const userId = searchParams.get('userId')
     const startDateStr = searchParams.get('startDate')
     const endDateStr = searchParams.get('endDate')
-    const limit = searchParams.get('limit') ? Number(searchParams.get('limit')) : 20
-    const page = searchParams.get('page') ? Number(searchParams.get('page')) : 1
-    const skip = (page - 1) * limit
+    const { page, limit, skip } = clampPagination(searchParams, { defaultLimit: 20, maxLimit: 100 })
     const search = searchParams.get('search')
 
     let allowedStoreIds: string[] | null = null
@@ -53,11 +54,11 @@ export async function GET(req: Request) {
     if (startDateStr || endDateStr) {
         where.createdAt = {}
         if (startDateStr) {
-            // Interpret the selected date as midnight in Pacific time
+            // Interpret the selected date as midnight in the company default timezone
             where.createdAt.gte = dayjs.tz(`${startDateStr}T00:00:00`, TIMEZONE).toDate()
         }
         if (endDateStr) {
-            // Include the entire end day in Pacific time (up to 23:59:59.999)
+            // Include the entire end day in the company default timezone
             where.createdAt.lte = dayjs.tz(`${endDateStr}T23:59:59`, TIMEZONE).toDate()
         }
     }

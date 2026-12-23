@@ -131,7 +131,7 @@ export default function SettlementModal({ isOpen, onClose, user, shifts: initial
                             <p className="text-gray-600 text-xs mt-0.5">FixUp Store Network</p>
                         </div>
 
-                        <div className="rounded-lg overflow-hidden border border-gray-200 mb-6">
+                        <div className="rounded-lg overflow-x-auto border border-gray-200 mb-6">
                             <table className="w-full text-sm">
                                 <thead>
                                     <tr className="bg-blue-500 text-white">

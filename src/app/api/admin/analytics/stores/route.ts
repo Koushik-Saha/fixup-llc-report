@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import { toCents, fromCents } from '@/lib/money'
-import { activeStoreWhere, grossRevenueCents, METRIC_DEFINITIONS } from '@/lib/metrics'
+import { activeStoreWhere, grossRevenueCents, digitalPaymentsCents, METRIC_DEFINITIONS } from '@/lib/metrics'
 import { DEFAULT_TIMEZONE, dateOnlyUtc, addDaysStr, parseMonth, todayStr, isStoreOpenOn } from '@/lib/time'
 
 dayjs.extend(utc)
@@ -27,7 +27,7 @@ function parseHours(t: string | null | undefined): number | null {
     return isNaN(h) || isNaN(m) ? null : h + m / 60
 }
 
-// Definitions (lib/metrics): active stores only; gross revenue = cash + card;
+// Definitions (lib/metrics): active stores only; gross = cash + card + digital;
 // date-only UTC boundaries; missing/reliability count open days only and
 // never future days. Invalid/future ?month= is a 400 (lib/time parseMonth).
 export async function GET(req: Request) {
@@ -74,7 +74,8 @@ export async function GET(req: Request) {
         },
         select: {
             id: true, store_id: true, report_date: true,
-            cash_amount: true, card_amount: true,
+            cash_amount: true, card_amount: true, zelle_amount: true, venmo_amount: true, cashapp_amount: true, apple_pay_amount: true,
+            refunds: true, tax_collected: true, tips: true,
             status: true, time_in: true, time_out: true
         }
     })
@@ -82,11 +83,16 @@ export async function GET(req: Request) {
     const storeStats = activeStores.map(store => {
         const storeReports = reports.filter(r => r.store_id === store.id)
 
-        let revenueCents = 0, cashCents = 0, cardCents = 0
+        let revenueCents = 0, cashCents = 0, cardCents = 0, digitalCents = 0
+        let refundsCents = 0, taxCents = 0, tipsCents = 0
         for (const r of storeReports) {
             revenueCents += grossRevenueCents(r)
             cashCents += toCents(r.cash_amount)
             cardCents += toCents(r.card_amount)
+            digitalCents += digitalPaymentsCents(r)
+            refundsCents += toCents(r.refunds)
+            taxCents += toCents(r.tax_collected)
+            tipsCents += toCents(r.tips)
         }
         const submittedDays = storeReports.length
         const verifiedDays = storeReports.filter(r => r.status === 'Verified').length
@@ -119,6 +125,10 @@ export async function GET(req: Request) {
             grossRevenue: totalRevenue,
             totalCash: fromCents(cashCents),
             totalCard: fromCents(cardCents),
+            totalDigital: fromCents(digitalCents),
+            totalRefunds: fromCents(refundsCents),
+            totalTaxCollected: fromCents(taxCents),
+            totalTips: fromCents(tipsCents),
             avgDailyRevenue: submittedDays > 0 ? fromCents(Math.round(revenueCents / submittedDays)) : 0,
             submittedDays,
             expectedDays,

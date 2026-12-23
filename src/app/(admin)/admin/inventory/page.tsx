@@ -22,14 +22,35 @@ const PART_COLS: Record<string, string[]> = {
     'All Other Andriod': ['Screen/AM', 'Screen/original', 'Battery', 'Chaging Port'],
 }
 
-function parseWorkbook(wb: any) {
-    const items: { name: string; category: string; quantity: number; sku: string }[] = []
-    const XLSX = (window as any).XLSX
+// Minimal RFC-4180-style CSV parser (quoted cells, embedded commas/newlines)
+// so inventory can be imported from CSV without the SheetJS CDN parser.
+function parseCsvRows(text: string): string[][] {
+    const rows: string[][] = []
+    let row: string[] = [], cell = '', inQuotes = false
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i]
+        if (inQuotes) {
+            if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++ }
+            else if (ch === '"') inQuotes = false
+            else cell += ch
+        } else if (ch === '"') inQuotes = true
+        else if (ch === ',') { row.push(cell); cell = '' }
+        else if (ch === '\n' || ch === '\r') {
+            if (ch === '\r' && text[i + 1] === '\n') i++
+            row.push(cell); cell = ''
+            if (row.some(c => c.trim() !== '')) rows.push(row)
+            row = []
+        } else cell += ch
+    }
+    row.push(cell)
+    if (row.some(c => c.trim() !== '')) rows.push(row)
+    return rows
+}
 
-    for (const sheetName of wb.SheetNames) {
-        const ws = wb.Sheets[sheetName]
-        const rows: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1 })
-        if (!rows.length) continue
+function parseSheetRows(sheetName: string, rows: any[][]) {
+    const items: { name: string; category: string; quantity: number; sku: string }[] = []
+    {
+        if (!rows.length) return items
 
         const headers: string[] = rows[0].map((h: any) => (h ? String(h).trim() : ''))
         const cols = PART_COLS[sheetName] || []
@@ -54,9 +75,8 @@ function parseWorkbook(wb: any) {
                         sku: `${sheetName.replace(/\s/g, '').toUpperCase()}-${modelName.replace(/\s/g, '-').toUpperCase()}-${colName.replace(/[\s/]+/g, '-').toUpperCase()}`.substring(0, 100),
                     })
                 }
-                continue
             }
-            continue
+            return items
         }
 
         // Map known column names → indices
@@ -88,6 +108,23 @@ function parseWorkbook(wb: any) {
         }
     }
     return items
+}
+
+function parseWorkbook(wb: any) {
+    const XLSX = (window as any).XLSX
+    const items: { name: string; category: string; quantity: number; sku: string }[] = []
+    for (const sheetName of wb.SheetNames) {
+        const rows: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1 })
+        items.push(...parseSheetRows(sheetName, rows))
+    }
+    return items
+}
+
+function parseCsvInventory(text: string, fileName: string) {
+    // Category from the file name (e.g. "iPhone.csv" -> iPhone, matching the
+    // known Excel sheet names when applicable).
+    const category = fileName.replace(/\.csv$/i, '').trim() || 'General'
+    return parseSheetRows(category, parseCsvRows(text))
 }
 
 export default function AdminInventoryPage() {
@@ -137,7 +174,7 @@ export default function AdminInventoryPage() {
 
     useEffect(() => { fetchData() }, [selectedStore])
 
-    // Load SheetJS from CDN on mount
+    // Load SheetJS from CDN on mount (pinned 0.20.3; CSV import needs no parser — see FINISH-C-FOLLOWUP.md)
     useEffect(() => {
         if ((window as any).XLSX) return
         const script = document.createElement('script')
@@ -157,17 +194,18 @@ export default function AdminInventoryPage() {
             return
         }
 
+        const isCsv = /\.csv$/i.test(file.name)
         const XLSX = (window as any).XLSX
-        if (!XLSX) {
-            toast.error('Excel parser is still loading, please try again in a moment.')
+        if (!isCsv && !XLSX) {
+            toast.error('Excel parser is still loading, please try again in a moment — or import a .csv file instead.')
             return
         }
 
         setIsImporting(true)
         try {
-            const buffer = await file.arrayBuffer()
-            const wb = XLSX.read(buffer, { type: 'array' })
-            const parsed = parseWorkbook(wb)
+            const parsed = isCsv
+                ? parseCsvInventory(await file.text(), file.name)
+                : parseWorkbook(XLSX.read(await file.arrayBuffer(), { type: 'array' }))
 
             if (parsed.length === 0) {
                 toast.error('No inventory items with quantities found in the file.')
@@ -177,7 +215,7 @@ export default function AdminInventoryPage() {
 
             setImportPreview({ items: parsed, store_id: selectedStore })
         } catch (err) {
-            toast.error('Failed to parse Excel file.')
+            toast.error('Failed to parse import file.')
             console.error(err)
         } finally {
             setIsImporting(false)
@@ -282,7 +320,7 @@ export default function AdminInventoryPage() {
                     <input
                         ref={fileInputRef}
                         type="file"
-                        accept=".xlsx,.xls"
+                        accept=".xlsx,.xls,.csv"
                         className="hidden"
                         onChange={handleFileChange}
                     />
@@ -297,7 +335,7 @@ export default function AdminInventoryPage() {
                         {isImporting ? (
                             <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
                         ) : <UploadIcon />}
-                        {isImporting ? 'Reading file...' : 'Import from Excel (.xlsx)'}
+                        {isImporting ? 'Reading file...' : 'Import Excel/CSV (.xlsx, .csv)'}
                     </button>
                     <button
                         onClick={() => setShowAddModal(true)}
@@ -495,7 +533,7 @@ export default function AdminInventoryPage() {
                             </div>
 
                             {/* Preview table */}
-                            <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200">
+                            <div className="max-h-48 overflow-y-auto overflow-x-auto rounded-lg border border-slate-200">
                                 <table className="w-full text-xs">
                                     <thead className="bg-slate-50 sticky top-0">
                                         <tr>

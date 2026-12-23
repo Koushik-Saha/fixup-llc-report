@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import prisma from '@/lib/prisma'
+import { clampPagination } from '@/lib/pagination'
 
 export async function GET(req: Request) {
   try {
@@ -31,16 +32,25 @@ export async function GET(req: Request) {
       }
     }
 
-    const logs = await prisma.timeLog.findMany({
-      where,
-      include: {
-        user: { select: { id: true, name: true, role: true } },
-        store: { select: { id: true, name: true } },
-      },
-      orderBy: { clock_in: 'desc' }
-    })
+    const { page, limit, skip } = clampPagination(searchParams, { defaultLimit: 200, maxLimit: 500 })
+    const [total, logs] = await prisma.$transaction([
+      prisma.timeLog.count({ where }),
+      prisma.timeLog.findMany({
+        where,
+        skip,
+        take: limit,
+        include: {
+          user: { select: { id: true, name: true, role: true } },
+          store: { select: { id: true, name: true } },
+        },
+        orderBy: { clock_in: 'desc' }
+      }),
+    ])
 
-    return NextResponse.json({ success: true, count: logs.length, data: logs })
+    return NextResponse.json({
+      success: true, count: logs.length, data: logs,
+      pagination: { total, page, totalPages: Math.ceil(total / limit) },
+    })
   } catch (error: any) {
     console.error('Failed to fetch time logs:', error)
     return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 })

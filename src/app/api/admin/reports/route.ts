@@ -11,7 +11,9 @@ import timezone from 'dayjs/plugin/timezone'
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-import { parseMoney, fromCents, toCents } from '@/lib/money'
+import { fromCents, toCents } from '@/lib/money'
+import { grossRevenue, digitalPaymentsCents } from '@/lib/metrics'
+import { parseCoreAmounts, parseReportPayments, parseSaleItems, parseInventoryUsage } from '@/lib/report-payments'
 import { DEFAULT_TIMEZONE, todayStr } from '@/lib/time'
 
 const TIMEZONE = DEFAULT_TIMEZONE
@@ -25,7 +27,7 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json()
-    const { store_id, cash_amount, card_amount, expenses_amount, payouts_amount, report_date, category_id, time_in, time_out, notes, imageUrls, staff_ids, status, sale_items, inventory_usage } = body
+    const { store_id, cash_amount, card_amount, report_date, time_in, time_out, notes, imageUrls, staff_ids, sale_items, inventory_usage } = body
 
     if (!store_id || cash_amount === undefined || card_amount === undefined) {
         return NextResponse.json({ error: 'Store ID, Cash, and Card amounts are required' }, { status: 400 })
@@ -78,21 +80,29 @@ export async function POST(req: Request) {
         }
     }
 
-    if (cash_amount === undefined || card_amount === undefined) {
-        return NextResponse.json({ error: 'Cash and Card amounts are required' }, { status: 400 })
+    // Cent-rounded amounts; total_amount = GROSS revenue
+    // (cash + card + digital payments), the shared definition in
+    // lib/metrics. Omitted payment fields default to 0 (old clients OK).
+    const core = parseCoreAmounts(body)
+    if (!core.ok) return NextResponse.json({ error: core.error }, { status: 400 })
+    const payments = parseReportPayments(body)
+    if (!payments.ok) return NextResponse.json({ error: payments.error }, { status: 400 })
+    const saleItems = parseSaleItems(sale_items)
+    if (!saleItems.ok) return NextResponse.json({ error: saleItems.error }, { status: 400 })
+    const inventoryUsage = parseInventoryUsage(inventory_usage)
+    if (!inventoryUsage.ok) return NextResponse.json({ error: inventoryUsage.error }, { status: 400 })
+    if (inventoryUsage.usage && inventoryUsage.usage.length > 0) {
+        const items = await prisma.inventoryItem.findMany({
+            where: { id: { in: inventoryUsage.usage.map(u => u.item_id) }, store_id },
+            select: { id: true }
+        })
+        if (items.length !== new Set(inventoryUsage.usage.map(u => u.item_id)).size) {
+            return NextResponse.json({ error: 'Inventory item not found for this store' }, { status: 400 })
+        }
     }
-
-    // Cent-rounded amounts; total_amount = GROSS revenue (cash + card),
-    // the shared definition in lib/metrics.
-    const cash = parseMoney(cash_amount)
-    const card = parseMoney(card_amount)
-    const expenses = expenses_amount === undefined ? 0 : parseMoney(expenses_amount)
-    const payouts = payouts_amount === undefined ? 0 : parseMoney(payouts_amount)
-    if (cash === null || card === null || expenses === null || payouts === null
-        || cash < 0 || card < 0 || expenses < 0 || payouts < 0) {
-        return NextResponse.json({ error: 'Amounts must be valid non-negative numbers.' }, { status: 400 })
-    }
-    const total = fromCents(toCents(cash) + toCents(card))
+    const { cash, card, expenses, payouts } = core.values
+    const total = grossRevenue({ cash_amount: cash, card_amount: card, ...payments.values })
+    const netCash = fromCents(toCents(cash) - toCents(expenses) - toCents(payouts))
 
     const targetDateStr = report_date ? String(report_date).split('T')[0] : todayStr(targetStore)
     const dateString = targetDateStr
@@ -129,27 +139,24 @@ export async function POST(req: Request) {
                     card_amount: card,
                     expenses_amount: expenses,
                     payouts_amount: payouts,
+                    ...payments.values,
+                    cash_denominations: payments.denominations && Object.keys(payments.denominations).length > 0
+                        ? payments.denominations : undefined,
                     total_amount: total,
                     time_in: time_in || null,
                     time_out: time_out || null,
                     notes: notes || null,
                     status: 'Submitted',
-                    sale_items: sale_items && sale_items.length > 0 ? {
-                        create: sale_items.map((item: any) => ({
-                            category: item.category,
-                            description: item.description,
-                            quantity: Number(item.quantity) || 1,
-                            unit_price: Math.max(0, parseMoney(item.unit_price) ?? 0)
-                        }))
+                    sale_items: saleItems.items && saleItems.items.length > 0 ? {
+                        create: saleItems.items
                     } : undefined
                 }
             })
 
-            // Process Inventory Usage
-            if (inventory_usage && inventory_usage.length > 0) {
-                for (const usage of inventory_usage) {
-                    const qty = Number(usage.quantity) || 0
-                    if (qty <= 0) continue
+            // Process Inventory Usage (items verified to belong to this store)
+            if (inventoryUsage.usage && inventoryUsage.usage.length > 0) {
+                for (const usage of inventoryUsage.usage) {
+                    const qty = usage.quantity
 
                     await tx.inventoryUsage.create({
                         data: {
@@ -181,7 +188,7 @@ export async function POST(req: Request) {
                     action: 'REPORT_CREATE',
                     entity: 'DailyReport',
                     entity_id: newReport.id,
-                    details: JSON.stringify({ cash: newReport.cash_amount, card: newReport.card_amount, total: newReport.total_amount })
+                    details: JSON.stringify({ cash: newReport.cash_amount, card: newReport.card_amount, digital: fromCents(digitalPaymentsCents(newReport)), total: newReport.total_amount, refunds: newReport.refunds, tax_collected: newReport.tax_collected, tips: newReport.tips })
                 }
             })
 
@@ -190,8 +197,9 @@ export async function POST(req: Request) {
                 storeName: store?.name || 'Unknown Store',
                 reportDate: reportDateObj.toLocaleDateString('en-US', { timeZone: 'UTC' }),
                 netCash,
-                cardAmount: Number(card_amount),
-                totalDeposit: total,
+                cardAmount: card,
+                // Deposit = net cash + card + digital.
+                totalDeposit: fromCents(toCents(netCash) + toCents(card) + digitalPaymentsCents(payments.values)),
                 notes: notes || null
             })
 
@@ -225,8 +233,8 @@ export async function GET(req: Request) {
     const startDateStr = searchParams.get('startDate')
     const endDateStr = searchParams.get('endDate')
 
-    const limit = searchParams.get('limit') ? Number(searchParams.get('limit')) : 20
-    const page = searchParams.get('page') ? Number(searchParams.get('page')) : 1
+    const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || 20))
+    const page = Math.max(1, Number(searchParams.get('page')) || 1)
     const skip = (page - 1) * limit
     const search = searchParams.get('search')
     const statusFilter = searchParams.get('status') // 'Verified' | 'Submitted' | 'Missing' | null

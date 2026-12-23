@@ -119,7 +119,8 @@ export default function SalesAnalyticsDashboard() {
                             <div className="px-6 py-4 border-b border-gray-100 bg-gray-50 flex justify-between">
                                 <h3 className="text-lg font-bold text-gray-800">Revenue by Category</h3>
                             </div>
-                            <table className="min-w-full divide-y divide-gray-200">
+                            <div className="overflow-x-auto">
+                            <table className="min-w-[520px] w-full divide-y divide-gray-200">
                                 <thead className="bg-white">
                                     <tr>
                                         <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Category</th>
@@ -139,6 +140,7 @@ export default function SalesAnalyticsDashboard() {
                                     ))}
                                 </tbody>
                             </table>
+                            </div>
                         </div>
 
                         {/* Top Sellers Table */}
@@ -146,7 +148,8 @@ export default function SalesAnalyticsDashboard() {
                             <div className="px-6 py-4 border-b border-gray-100 bg-gray-50 flex justify-between">
                                 <h3 className="text-lg font-bold text-gray-800">Top Selling Items</h3>
                             </div>
-                            <table className="min-w-full divide-y divide-gray-200">
+                            <div className="overflow-x-auto">
+                            <table className="min-w-[520px] w-full divide-y divide-gray-200">
                                 <thead className="bg-white">
                                     <tr>
                                         <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Item Description</th>
@@ -169,6 +172,7 @@ export default function SalesAnalyticsDashboard() {
                                     ))}
                                 </tbody>
                             </table>
+                            </div>
                         </div>
                     </div>
                 </div>
